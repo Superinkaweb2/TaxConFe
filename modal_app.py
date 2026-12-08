@@ -1,0 +1,212 @@
+import os
+from pathlib import Path
+import sys
+import modal
+
+
+APP_NAME = "tax-con-fe"
+ARTIFACTS_MOUNT = "/vol/artifacts"
+
+artifacts_volume = modal.Volume.from_name("tax-con-fe-artifacts", create_if_missing=True)
+
+
+def _load_env_secret() -> modal.Secret:
+    values: dict[str, str] = {}
+    if modal.is_local():
+        env_path = Path(__file__).resolve().parent / ".env"
+        if env_path.exists():
+            allowed_keys = {
+                "SUPABASE_REST_URL",
+                "SUPABASE_API_KEY",
+                "ACTIVE_ADAPTER_VERSION",
+                "JWT_SECRET_KEY",
+            }
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip()
+                if key in allowed_keys and val:
+                    values[key] = val
+    return modal.Secret.from_dict(values)
+
+
+env_secrets = [_load_env_secret()]
+
+cpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "fastapi>=0.115.0",
+        "uvicorn[standard]>=0.32.0",
+        "pydantic>=2.10.0",
+        "pydantic-settings>=2.7.0",
+        "python-multipart>=0.0.19",
+        "pyjwt>=2.10.0",
+        "passlib[bcrypt]>=1.7.4",
+        "pyotp>=2.9.0",
+        "requests>=2.32.3",
+        "beautifulsoup4>=4.12.3",
+        "lxml>=5.3.0",
+        "pypdf>=5.1.0",
+        "openpyxl>=3.1.5",
+        "python-dotenv>=1.0.1",
+        "httpx>=0.28.0",
+    )
+    .env(
+        {
+            "INFERENCE_BACKEND": "modal",
+            "MODAL_APP_NAME": APP_NAME,
+            "DATA_DATASETS_DIR": f"{ARTIFACTS_MOUNT}/datasets",
+            "CORS_ORIGINS": "*",
+        }
+    )
+    .add_local_dir("ai_model_core", remote_path="/root/ai_model_core")
+    .add_local_dir("data_pipeline", remote_path="/root/data_pipeline")
+    .add_local_dir("backend", remote_path="/root/backend")
+    .add_local_dir("tax_engine", remote_path="/root/tax_engine")
+)
+
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "torch>=2.4.0",
+        extra_index_url="https://download.pytorch.org/whl/cu124",
+    )
+    .pip_install(
+        "bitsandbytes>=0.45.0",
+        "safetensors>=0.4.5",
+        "huggingface-hub>=0.27.0",
+        "tokenizers>=0.21.0",
+        "pydantic>=2.10.0",
+        "pydantic-settings>=2.7.0",
+        "httpx>=0.28.0",
+    )
+    .env(
+        {
+            "BASE_WEIGHTS_DIR": f"{ARTIFACTS_MOUNT}/base_weights",
+            "ADAPTERS_DIR": f"{ARTIFACTS_MOUNT}/adapters",
+            "DATA_DATASETS_DIR": f"{ARTIFACTS_MOUNT}/datasets",
+        }
+    )
+    .add_local_dir("ai_model_core", remote_path="/root/ai_model_core")
+    .add_local_dir("data_pipeline", remote_path="/root/data_pipeline")
+    .add_local_dir("backend", remote_path="/root/backend")
+)
+
+app = modal.App(name=APP_NAME)
+
+
+@app.function(
+    image=gpu_image,
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    timeout=900,
+)
+def download_base_weights(repo_id: str = "Qwen/Qwen3-1.7B") -> str:
+    from huggingface_hub import snapshot_download
+
+    target_dir = Path(ARTIFACTS_MOUNT) / "base_weights"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    local_path = snapshot_download(
+        repo_id=repo_id,
+        local_dir=str(target_dir),
+        allow_patterns=[
+            "config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json",
+            "merges.txt",
+            "*.safetensors",
+            "model.safetensors.index.json",
+            "LICENSE",
+        ],
+    )
+    artifacts_volume.commit()
+    return local_path
+
+
+@app.cls(
+    image=gpu_image,
+    gpu="T4",
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    secrets=env_secrets,
+    scaledown_window=45,
+    max_containers=1,
+    timeout=180,
+)
+class TaxInferenceWorker:
+    @modal.enter()
+    def load_model(self) -> None:
+        if "/root" not in sys.path:
+            sys.path.insert(0, "/root")
+        os.chdir("/root")
+        from ai_model_core.config import QuantizationConfig
+        from ai_model_core.inference.generator import QuantizedGenerator
+
+        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.1")
+        self.generator = QuantizedGenerator(
+            adapter_version=adapter_version,
+            weights_dir=Path(ARTIFACTS_MOUNT) / "base_weights",
+            adapters_root=Path(ARTIFACTS_MOUNT) / "adapters",
+            quant_config=QuantizationConfig(load_in_4bit=True),
+        )
+        self.generator.ensure_loaded()
+
+    @modal.method()
+    def generate(self, payload: dict) -> dict:
+        from ai_model_core.config import GenerationRequest
+
+        req = GenerationRequest.model_validate(payload)
+        result = self.generator.generate(req)
+        return result.model_dump(mode="json")
+
+
+@app.function(
+    image=gpu_image,
+    gpu="T4",
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    secrets=env_secrets,
+    timeout=1800,
+)
+def train_adapter(batch_version: str = "v0.2", epochs: int = 2) -> dict:
+    if "/root" not in sys.path:
+        sys.path.insert(0, "/root")
+    os.chdir("/root")
+    from ai_model_core.config import QLoRATrainingConfig
+    from ai_model_core.training.qlora_trainer import QLoRATrainer
+    from backend.services.curation_service import CurationService
+
+    dataset_path_str = CurationService().export_approved_jsonl(batch_version)
+    config = QLoRATrainingConfig(
+        profile="colab_t4",
+        base_weights_dir=Path(ARTIFACTS_MOUNT) / "base_weights",
+        output_adapter_dir=Path(ARTIFACTS_MOUNT) / "adapters" / batch_version,
+        dataset_path=Path(dataset_path_str),
+        lora_r=16,
+        lora_alpha=32,
+        max_seq_len=2048,
+        per_device_batch_size=2,
+        num_epochs=epochs,
+    )
+    metrics = QLoRATrainer().train(config)
+    artifacts_volume.commit()
+    return metrics.model_dump(mode="json")
+
+
+@app.function(
+    image=cpu_image,
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    secrets=env_secrets,
+    scaledown_window=60,
+    max_containers=2,
+    timeout=180,
+)
+@modal.asgi_app()
+def fastapi_app():
+    if "/root" not in sys.path:
+        sys.path.insert(0, "/root")
+    os.chdir("/root")
+    from backend.main import app as web_app
+
+    return web_app

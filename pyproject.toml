@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=69.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tax_con_fe"
+version = "0.1.0"
+description = "Plataforma contable-tributaria en la nube para Peru con automatizacion FV 621/617 e IA propia en PyTorch"
+readme = "ARCHITECTURE.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "torch>=2.4.0",
+    "transformers>=4.51.0",
+    "peft>=0.14.0",
+    "accelerate>=1.2.0",
+    "bitsandbytes>=0.45.0",
+    "datasets>=3.2.0",
+    "safetensors>=0.4.5",
+    "tokenizers>=0.21.0",
+    "sentence-transformers>=3.3.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2.3",
+    "pgvector>=0.3.6",
+    "alembic>=1.14.0",
+    "python-multipart>=0.0.19",
+    "pyjwt>=2.10.0",
+    "passlib[bcrypt]>=1.7.4",
+    "pyotp>=2.9.0",
+    "requests>=2.32.3",
+    "beautifulsoup4>=4.12.3",
+    "lxml>=5.3.0",
+    "playwright>=1.49.0",
+    "pypdf>=5.1.0",
+    "pdfplumber>=0.11.4",
+    "openpyxl>=3.1.5",
+    "pandas>=2.2.3",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.28.0",
+    "ruff>=0.8.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ai_model_core*", "data_pipeline*", "tax_engine*", "backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

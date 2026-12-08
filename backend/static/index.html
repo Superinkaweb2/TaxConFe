@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tax_con_fe — Orientador Tributario y Curaduría HITL</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <h1>tax_con_fe</h1>
+          <p>Orientador Tributario Peruano (IA Propia PyTorch 4-bit + Supabase)</p>
+        </div>
+        <nav class="nav-tabs">
+          <button type="button" class="nav-btn active" data-tab="documents">Documentos Normativos</button>
+          <button type="button" class="nav-btn" data-tab="consultations">Consola de Consultas</button>
+          <button type="button" class="nav-btn" data-tab="curation">Panel de Curaduría HITL</button>
+        </nav>
+      </header>
+
+      <main>
+        <section id="tab-documents">
+          <div class="card">
+            <h2>Gestión y Subida de Documentos Normativos</h2>
+            <p class="subtitle">Sube PDFs o TXT normativos públicos con su nivel jerárquico (1 a 5) para indexarlos al instante en Supabase.</p>
+            <div id="doc-alert"></div>
+            <form id="doc-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="doc-file">Archivo (PDF o TXT)</label>
+                  <input id="doc-file" name="file" type="file" accept=".pdf,.txt,.md" required />
+                </div>
+                <div class="field">
+                  <label for="doc-source">Fuente</label>
+                  <select id="doc-source" name="source_name">
+                    <option value="accountant_upload">Subida de Contador</option>
+                    <option value="sunat">SUNAT</option>
+                    <option value="el_peruano">El Peruano</option>
+                    <option value="congreso">Congreso</option>
+                    <option value="gob_pe_congreso">Gob.pe Congreso</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doc-norm">Número de Norma</label>
+                  <input id="doc-norm" name="norm_number" type="text" placeholder="Ej. D.S. 055-99-EF" required />
+                </div>
+                <div class="field">
+                  <label for="doc-title">Título</label>
+                  <input id="doc-title" name="title" type="text" placeholder="Ej. TUO de la Ley del IGV" required />
+                </div>
+                <div class="field">
+                  <label for="doc-level">Nivel Jerárquico</label>
+                  <select id="doc-level" name="hierarchy_level">
+                    <option value="1">1 - Norma vigente</option>
+                    <option value="2">2 - Informe / Oficio SUNAT</option>
+                    <option value="3">3 - RTF Observancia Obligatoria</option>
+                    <option value="4">4 - Otras RTF / Casaciones</option>
+                    <option value="5">5 - Señal especialista (no citable)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="doc-effective">Fecha de Vigencia</label>
+                  <input id="doc-effective" name="effective_from" type="date" />
+                </div>
+                <div class="field">
+                  <label for="doc-url">URL Oficial (opcional)</label>
+                  <input id="doc-url" name="source_url" type="url" placeholder="https://www.sunat.gob.pe/..." />
+                </div>
+              </div>
+              <button type="submit" id="doc-submit" class="btn btn-primary">Subir e indexar en Supabase</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Documentos Indexados (<span id="doc-count">0</span>)</h2>
+            <div id="doc-list"></div>
+          </div>
+        </section>
+
+        <section id="tab-consultations" style="display: none;">
+          <div class="grid-2">
+            <div class="card">
+              <h2>Consola de Consultas Tributarias</h2>
+              <p class="subtitle">Consulta directamente a tu modelo PyTorch local (4-bit) con respaldo normativo desde Supabase.</p>
+              <div id="consult-alert"></div>
+              <form id="consult-form">
+                <div class="field" style="margin-bottom: 12px;">
+                  <label for="tax-question">Pregunta tributaria</label>
+                  <textarea id="tax-question" rows="4" placeholder="Ej. ¿Cuál es la tasa del IGV aplicable en el FV 621?" required></textarea>
+                </div>
+                <div class="actions-row" style="align-items: center; justify-content: space-between;">
+                  <label style="font-size: 13px;">
+                    Fragmentos a recuperar:
+                    <select id="tax-topk">
+                      <option value="3">3</option>
+                      <option value="5" selected>5</option>
+                      <option value="8">8</option>
+                    </select>
+                  </label>
+                  <button type="submit" id="consult-submit" class="btn btn-primary">Consultar IA Propia</button>
+                </div>
+              </form>
+              <div id="consult-answer"></div>
+            </div>
+
+            <div class="card">
+              <h2>Fuentes Rankeadas Recuperadas</h2>
+              <p class="subtitle">Fragmentos exactos recuperados de Supabase (niveles 1 a 4; nivel 5 excluido de citas).</p>
+              <div id="consult-chunks">
+                <p class="subtitle">Realiza una consulta para visualizar la evidencia normativa en paralelo.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-curation" style="display: none;">
+          <div class="card">
+            <h2>Panel de Curaduría y Entrenamiento Continuo (HITL)</h2>
+            <p class="subtitle">Aprueba, corrige o rechaza respuestas del modelo. Cada validación se guarda en Supabase (dataset_entrenamiento) para reentrenar el siguiente adaptador LoRA.</p>
+            <div id="curation-alert"></div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="reviewer-id">Revisor (Contador)</label>
+                <input id="reviewer-id" type="text" value="contador_revisor_1" />
+              </div>
+              <div class="field">
+                <label for="batch-version">Versión de lote .jsonl a exportar</label>
+                <input id="batch-version" type="text" value="v0.2" />
+              </div>
+            </div>
+            <div class="actions-row">
+              <button type="button" id="curation-refresh" class="btn btn-secondary">Actualizar pendientes</button>
+              <button type="button" id="curation-export" class="btn btn-primary">Exportar aprobados a .jsonl</button>
+            </div>
+          </div>
+          <div id="curation-list"></div>
+        </section>
+      </main>
+    </div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

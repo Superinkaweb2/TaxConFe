@@ -1,0 +1,260 @@
+import { type DragEvent, useEffect, useRef, useState } from "react";
+import {
+  fetchNormativeDocuments,
+  syncOfficialSources,
+  uploadNormativeDocument
+} from "../api/client";
+import type { DocumentListItemDto, OfficialSyncReportDto } from "../types/api";
+
+const HIERARCHY_LABELS: Record<number, string> = {
+  1: "Nivel 1 · Norma vigente",
+  2: "Nivel 2 · Informe / Oficio SUNAT",
+  3: "Nivel 3 · RTF Observancia Obligatoria",
+  4: "Nivel 4 · Otras RTF / Casaciones",
+  5: "Nivel 5 · Señal especialista (no citable)"
+};
+
+const OFFICIAL_SOURCES = [
+  { key: "sunat", name: "SUNAT", url: "sunat.gob.pe", desc: "TUO IGV/Renta, informes y resoluciones" },
+  { key: "el_peruano", name: "El Peruano", url: "elperuano.pe", desc: "Normas Legales tributarias y MEF" },
+  { key: "congreso", name: "Congreso", url: "congreso.gob.pe", desc: "Archivo Digital de la Legislación" },
+  { key: "gob_pe_congreso", name: "Gob.pe Congreso", url: "gob.pe/congreso", desc: "Publicaciones legislativas vigentes" }
+];
+
+export function DocumentsPage() {
+  const [documents, setDocuments] = useState<DocumentListItemDto[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [overrideNorm, setOverrideNorm] = useState("");
+  const [overrideLevel, setOverrideLevel] = useState("");
+  const [syncReport, setSyncReport] = useState<OfficialSyncReportDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function loadDocuments() {
+    try {
+      const items = await fetchNormativeDocuments();
+      setDocuments(items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron cargar los documentos");
+    }
+  }
+
+  useEffect(() => {
+    void loadDocuments();
+  }, []);
+
+  async function processFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) {
+      return;
+    }
+    setUploading(true);
+    setError(null);
+    setSuccess(null);
+
+    const summaries: string[] = [];
+    try {
+      for (const file of Array.from(fileList)) {
+        const formData = new FormData();
+        formData.append("file", file);
+        if (showAdvanced && overrideNorm.trim()) {
+          formData.append("norm_number", overrideNorm.trim());
+        }
+        if (showAdvanced && overrideLevel) {
+          formData.append("hierarchy_level", overrideLevel);
+        }
+        const res = await uploadNormativeDocument(formData);
+        summaries.push(
+          `${res.norm_number} (Nivel ${res.hierarchy_level} · ${res.chunks_indexed} fragmentos)`
+        );
+      }
+      setSuccess(`Indexado automáticamente en Supabase: ${summaries.join(" | ")}`);
+      setOverrideNorm("");
+      setOverrideLevel("");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      await loadDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al procesar el archivo");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragging(false);
+    void processFiles(event.dataTransfer.files);
+  }
+
+  async function handleSyncOfficial() {
+    setSyncing(true);
+    setError(null);
+    setSuccess(null);
+    setSyncReport(null);
+    try {
+      const report = await syncOfficialSources(undefined, 3);
+      setSyncReport(report);
+      setSuccess(
+        `Sincronización finalizada: ${report.total_ingested} documentos nuevos y ${report.total_chunks_indexed} fragmentos indexados en Supabase.`
+      );
+      await loadDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al sincronizar las 4 fuentes oficiales");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <section className="page-scroll">
+      <div className="page-header">
+        <h2>Repositorio de Documentos Normativos</h2>
+        <p>
+          Sube archivos en un clic (clasificación automática de norma, fuente, vigencia y nivel 1–5) o sincroniza directamente las 4 fuentes oficiales peruanas.
+        </p>
+      </div>
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {success && <div className="alert alert-success">{success}</div>}
+
+      <div className="card">
+        <h3>Sincronización Automática de las 4 Fuentes Oficiales</h3>
+        <div className="sources-grid">
+          {OFFICIAL_SOURCES.map((src) => {
+            const stat = syncReport?.sources.find((s) => s.source_name === src.key);
+            return (
+              <div key={src.key} className="source-tile">
+                <strong>{src.name}</strong>
+                <span>{src.url}</span>
+                <span>{src.desc}</span>
+                {stat && (
+                  <span className="badge badge-emerald" style={{ marginTop: 6, width: "fit-content" }}>
+                    +{stat.ingested} docs · {stat.chunks_indexed} chunks
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="btn btn-navy"
+          onClick={() => void handleSyncOfficial()}
+          disabled={syncing}
+        >
+          {syncing ? "Sincronizando las 4 URLs oficiales..." : "Sincronizar 4 fuentes oficiales a Supabase"}
+        </button>
+      </div>
+
+      <div className="card">
+        <h3>Carga Rápida de Archivos (Sin formularios)</h3>
+        <div
+          className={`dropzone ${dragging ? "dragging" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.txt,.md"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => void processFiles(e.target.files)}
+          />
+          <p className="dropzone-title">
+            {uploading
+              ? "Extrayendo texto, clasificando norma e indexando en Supabase..."
+              : "Arrastra y suelta tus PDF o TXT aquí, o haz clic para seleccionar"}
+          </p>
+          <p className="dropzone-sub">
+            El sistema detecta automáticamente el número de norma, fuente, fecha y nivel jerárquico (1 a 5).
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="advanced-toggle"
+          onClick={() => setShowAdvanced((prev) => !prev)}
+        >
+          {showAdvanced ? "Ocultar ajustes manuales" : "Ajustar metadatos manualmente (opcional)"}
+        </button>
+
+        {showAdvanced && (
+          <div className="form-grid" style={{ marginTop: 12, marginBottom: 0 }}>
+            <div className="field">
+              <label htmlFor="adv-norm">Forzar Número de Norma (opcional)</label>
+              <input
+                id="adv-norm"
+                type="text"
+                placeholder="Ej. D.S. 055-99-EF"
+                value={overrideNorm}
+                onChange={(e) => setOverrideNorm(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="adv-level">Forzar Nivel Jerárquico (opcional)</label>
+              <select
+                id="adv-level"
+                value={overrideLevel}
+                onChange={(e) => setOverrideLevel(e.target.value)}
+              >
+                <option value="">Automático</option>
+                <option value="1">1 - Norma vigente</option>
+                <option value="2">2 - Informe / Oficio SUNAT</option>
+                <option value="3">3 - RTF Observancia Obligatoria</option>
+                <option value="4">4 - Otras RTF / Casaciones</option>
+                <option value="5">5 - Señal especialista (no citable)</option>
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h3>Documentos Indexados en Supabase ({documents.length})</h3>
+        {documents.length === 0 ? (
+          <p className="chunk-body">
+            Aún no hay documentos cargados. Presiona "Sincronizar 4 fuentes oficiales" o arrastra un PDF arriba.
+          </p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Norma</th>
+                <th>Título</th>
+                <th>Jerarquía</th>
+                <th>Fuente</th>
+                <th>Vigencia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {documents.map((doc) => (
+                <tr key={doc.id}>
+                  <td><strong>{doc.norm_number}</strong></td>
+                  <td>{doc.title}</td>
+                  <td>
+                    <span className={`badge ${doc.hierarchy_level === 5 ? "badge-amber" : "badge-emerald"}`}>
+                      {HIERARCHY_LABELS[doc.hierarchy_level] ?? `Nivel ${doc.hierarchy_level}`}
+                    </span>
+                  </td>
+                  <td>{doc.source_name}</td>
+                  <td>{doc.effective_from ?? "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
+}
