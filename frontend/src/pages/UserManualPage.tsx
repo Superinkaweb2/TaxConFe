@@ -2,44 +2,44 @@ export function UserManualPage() {
   return (
     <section className="page-scroll">
       <div className="page-header">
-        <h2>Manual de Usuario y Guía de Entrenamiento — tax_con_fe</h2>
+        <h2>Manual de Usuario — tax_con_fe</h2>
         <p>
-          Guía completa para contadores y revisores tributarios: cómo consultar, cargar normativa oficial, entrenar continuamente a la IA y entender cada término del sistema.
+          Guía práctica para contadores y revisores tributarios: cómo realizar consultas, cargar normativa oficial y enseñar al asistente con tus validaciones.
         </p>
       </div>
 
       <div className="card">
         <h3>1. ¿Qué es tax_con_fe y cómo funciona?</h3>
         <p className="manual-text">
-          <strong>tax_con_fe</strong> es un asistente tributario propio especializado en normativa peruana (SUNAT, FV 621 y FV 617). A diferencia de chats genéricos de internet, no depende de APIs cerradas ni inventa normas: primero busca los artículos exactos en nuestra base normativa (Supabase) y luego redacta una orientación usando nuestro propio modelo de Inteligencia Artificial (PyTorch).
+          <strong>tax_con_fe</strong> es un asistente tributario especializado en normativa peruana (SUNAT, FV 621 y FV 617). Antes de responder, revisa los artículos exactos de nuestra biblioteca normativa oficial y te muestra las fuentes legales en paralelo para evitar citas inventadas.
         </p>
         <div className="manual-steps">
           <div className="manual-step">
             <span className="step-num">1</span>
             <div>
-              <strong>Base Normativa Oficial</strong>
-              <p>Se alimenta automáticamente desde 4 portales públicos (SUNAT, El Peruano, Congreso, Gob.pe) y con los PDFs/TXT que suban los contadores.</p>
+              <strong>Biblioteca Normativa</strong>
+              <p>Se actualiza desde 4 portales públicos (SUNAT, El Peruano, Congreso, Gob.pe) y con los PDFs/TXT que suba el equipo.</p>
             </div>
           </div>
           <div className="manual-step">
             <span className="step-num">2</span>
             <div>
-              <strong>Consulta con Evidencia</strong>
-              <p>Al hacer una pregunta, el sistema recupera los fragmentos citables (Niveles 1 a 4) y muestra la respuesta junto con los textos legales exactos en paralelo.</p>
+              <strong>Consulta con Respaldo</strong>
+              <p>Al hacer una pregunta, el asistente busca las normas citables (Niveles 1 a 4) y muestra los extractos exactos a la derecha.</p>
             </div>
           </div>
           <div className="manual-step">
             <span className="step-num">3</span>
             <div>
-              <strong>Curaduría HITL (Entrenamiento)</strong>
-              <p>Cada consulta se guarda como pendiente. Cuando el contador aprueba o corrige la respuesta, ese ejemplo pasa a entrenar la siguiente versión del modelo.</p>
+              <strong>Revisión de Especialistas</strong>
+              <p>Cada respuesta queda registrada como pendiente. Al aprobarla o corregirla, el criterio validado queda guardado para mejorar al asistente.</p>
             </div>
           </div>
           <div className="manual-step">
             <span className="step-num">4</span>
             <div>
-              <strong>Mejora Continua Versionada</strong>
-              <p>Al exportar los casos aprobados a un archivo .jsonl, el equipo entrena un nuevo adaptador (v0.1 → v0.2 → v0.3) cada vez más preciso en criterios SUNAT.</p>
+              <strong>Evolución Versionada</strong>
+              <p>Con los casos validados por contadores se publican nuevas versiones del asistente (v0.1 → v0.2 → v0.3) cada vez más precisas.</p>
             </div>
           </div>
         </div>
@@ -48,47 +48,47 @@ export function UserManualPage() {
       <div className="card">
         <h3>2. Regla de Oro de Privacidad y Seguridad</h3>
         <div className="alert alert-warning" style={{ marginBottom: 0 }}>
-          <strong>Importante:</strong> Nunca subas estados financieros, libros contables, RUC de clientes, facturas ni montos privados en Documentos Normativos ni en las preguntas del chat. Esta herramienta de entrenamiento se alimenta exclusivamente de <strong>normativa pública peruana</strong> y <strong>consultas teóricas o anonimizadas</strong>. Además, la IA solo orienta y cita leyes: nunca calcula ni presenta declaraciones FV 621 o FV 617 sin validación humana.
+          <strong>Importante:</strong> Nunca subas estados financieros, libros contables, RUC de clientes, facturas ni montos privados en la Biblioteca Normativa ni en las consultas. El aprendizaje del asistente se nutre exclusivamente de <strong>normativa pública peruana</strong> y <strong>consultas teóricas o anonimizadas</strong>. Además, el asistente solo orienta y cita leyes: nunca calcula ni presenta declaraciones FV 621 o FV 617 sin validación humana.
         </div>
       </div>
 
       <div className="card">
-        <h3>3. Cómo usar cada módulo paso a paso</h3>
+        <h3>3. Cómo usar cada sección paso a paso</h3>
 
         <div className="manual-block">
-          <h4>A. Consola de Consultas (Chat Tributario)</h4>
+          <h4>A. Consultas Tributarias</h4>
           <ul className="manual-list">
-            <li>Escribe tu consulta tributaria en la caja inferior y presiona <strong>Enter</strong> (usa <strong>Shift + Enter</strong> para saltar de línea).</li>
+            <li>Escribe tu consulta en la caja inferior y presiona <strong>Enter</strong> (usa <strong>Shift + Enter</strong> para saltar de línea).</li>
             <li>Sé específico: menciona el impuesto o formulario (ej. <em>FV 621</em>, <em>FV 617</em>, <em>IGV</em>, <em>prorrata casilla 173</em>, <em>Art. 56 LIR</em>, <em>no domiciliados</em>).</li>
-            <li>En el <strong>panel derecho (Evidencia Normativa Rankeada)</strong> verás los artículos exactos recuperados desde Supabase. Si tienes varias respuestas en el chat, haz clic en <em>Ver evidencia en panel derecho</em> en cualquiera de ellas.</li>
-            <li>Usa el selector <strong>Fragmentos (Top 3 / Top 4 / Top 6)</strong> en la esquina superior derecha para controlar cuántos párrafos legales revisa la IA (Top 4 es el equilibrio recomendado entre precisión y velocidad).</li>
-            <li>Si la IA responde <strong>Evidencia insuficiente</strong>, significa que esa norma aún no está cargada en Supabase; en lugar de inventar una ley, te avisa para que la subas en <em>Documentos Normativos</em>.</li>
+            <li>En el panel derecho (<strong>Respaldo Normativo</strong>) verás los artículos exactos consultados. Si tienes varias respuestas en el historial, haz clic en <em>Ver respaldo legal</em> en cualquiera de ellas.</li>
+            <li>Usa el selector <strong>Fuentes a revisar</strong> en la esquina superior derecha para elegir cuántos extractos legales revisa el asistente (4 fuentes es el equilibrio recomendado).</li>
+            <li>Si el asistente indica <strong>Evidencia insuficiente</strong>, significa que esa norma aún no está en la biblioteca; en lugar de inventar un artículo, te avisa para que la cargues en <em>Biblioteca Normativa</em>.</li>
           </ul>
         </div>
 
         <div className="manual-block">
-          <h4>B. Documentos Normativos (Subida en 1 clic y 4 Fuentes Oficiales)</h4>
+          <h4>B. Biblioteca Normativa</h4>
           <ul className="manual-list">
-            <li><strong>Sincronizar 4 fuentes oficiales:</strong> descarga y actualiza automáticamente documentos públicos desde <code>sunat.gob.pe</code>, <code>elperuano.pe</code>, <code>congreso.gob.pe</code> y <code>gob.pe/congreso</code>. Los documentos ya existentes se omiten automáticamente para evitar duplicados.</li>
-            <li><strong>Carga rápida (Arrastra y suelta):</strong> solo arrastra uno o varios archivos PDF o TXT al recuadro punteado. No necesitas llenar formularios: el sistema detecta automáticamente el número de norma, la fuente, la fecha de vigencia y el nivel jerárquico (1 a 5).</li>
-            <li><strong>Ajustes manuales (opcional):</strong> si deseas forzar un número de norma o nivel específico antes de subir un archivo, despliega el enlace <em>Ajustar metadatos manualmente</em> debajo del recuadro.</li>
+            <li><strong>Sincronizar 4 portales oficiales:</strong> descarga automáticamente normas tributarias públicas desde <code>sunat.gob.pe</code>, <code>elperuano.pe</code>, <code>congreso.gob.pe</code> y <code>gob.pe/congreso</code>, omitiendo duplicados.</li>
+            <li><strong>Carga rápida (Arrastra y suelta):</strong> arrastra uno o varios archivos PDF o TXT al recuadro punteado. El sistema detecta automáticamente el número de norma, fuente, fecha de vigencia y nivel jerárquico (1 a 5).</li>
+            <li><strong>Ajustes manuales (opcional):</strong> si deseas especificar un número de norma o nivel distinto antes de subir, despliega <em>Ajustar clasificación manualmente</em> debajo del recuadro.</li>
           </ul>
         </div>
 
         <div className="manual-block">
-          <h4>C. Curaduría HITL (Cómo entrenar a la IA con tus preguntas)</h4>
+          <h4>C. Revisión y Aprendizaje (Cómo enseñar al asistente)</h4>
           <ul className="manual-list">
-            <li>Cada pregunta realizada en la Consola de Consultas aparece automáticamente aquí como <strong>Pendiente de revisión</strong>.</li>
-            <li>Coloca tu nombre o código en el campo <strong>Revisor (Contador)</strong> para dejar trazabilidad de auditoría.</li>
-            <li>Lee la pregunta y la respuesta que dio la IA, y elige una de las 3 acciones:
+            <li>Cada pregunta hecha en Consultas Tributarias aparece aquí como <strong>Pendiente de revisión</strong>.</li>
+            <li>Escribe tu nombre o código en <strong>Especialista Revisor</strong> para mantener trazabilidad.</li>
+            <li>Evalúa la respuesta del asistente y elige una acción:
               <ul>
-                <li><strong>Aprobar respuesta:</strong> úsalo cuando la respuesta es técnicamente correcta y está bien sustentada.</li>
-                <li><strong>Guardar corrección:</strong> edita directamente el texto en el recuadro para redactar la respuesta ideal que esperas de un especialista tributario, y luego presiona este botón. <em>Esta es la forma más efectiva de enseñarle a la IA.</em></li>
-                <li><strong>Rechazar:</strong> descarta consultas mal formuladas, repetidas o irrelevantes para que no contaminen el entrenamiento.</li>
+                <li><strong>Aprobar respuesta:</strong> cuando es técnicamente correcta y está bien sustentada.</li>
+                <li><strong>Guardar corrección:</strong> edita el texto directamente con la respuesta ideal de un especialista y guarda. <em>Es la mejor forma de mejorar la precisión del asistente.</em></li>
+                <li><strong>Descartar:</strong> elimina consultas repetidas o mal formuladas para no afectar el aprendizaje.</li>
               </ul>
             </li>
-            <li>En <strong>Base legal verificada</strong>, escribe las normas exactas separadas por comas (ej. <code>D.S. 055-99-EF Art. 17, Ley 29666, Informe 045-2024-SUNAT</code>).</li>
-            <li>Cuando el equipo haya acumulado suficientes casos aprobados o corregidos, define la versión (ej. <code>v0.2</code>) y haz clic en <strong>Exportar aprobados a .jsonl</strong> para generar el paquete listo para reentrenar el modelo.</li>
+            <li>En <strong>Base legal verificada</strong>, coloca las normas exactas separadas por comas (ej. <code>D.S. 055-99-EF Art. 17, Ley 29666</code>).</li>
+            <li>Al acumular casos validados, haz clic en <strong>Exportar casos aprobados</strong> para preparar la siguiente actualización de versión del asistente.</li>
           </ul>
         </div>
       </div>
@@ -96,7 +96,7 @@ export function UserManualPage() {
       <div className="card">
         <h3>4. Los 5 Niveles Jerárquicos de Fuentes Normativas</h3>
         <p className="manual-text">
-          Todo documento indexado se clasifica del 1 al 5 para respetar la jerarquía legal peruana y evitar citas inválidas:
+          Toda norma registrada se clasifica del 1 al 5 para respetar la jerarquía legal peruana y garantizar citas válidas:
         </p>
         <table className="table">
           <thead>
@@ -149,43 +149,31 @@ export function UserManualPage() {
       </div>
 
       <div className="card">
-        <h3>5. Glosario de Términos Técnicos</h3>
+        <h3>5. Conceptos Clave de la Plataforma</h3>
         <div className="glossary-grid">
           <div className="glossary-item">
-            <strong>IA Propia (PyTorch)</strong>
-            <p>El código fuente de la red neuronal vive dentro de nuestro propio proyecto. No pagamos a OpenAI ni dependemos de Ollama.</p>
+            <strong>Asistente Tributario Propio</strong>
+            <p>Tecnología de inteligencia artificial propia especializada en normativa peruana, sin depender de chats genéricos externos.</p>
           </div>
           <div className="glossary-item">
-            <strong>Adaptador (v0.1, v0.2...)</strong>
-            <p>Archivo liviano entrenado con la técnica QLoRA que guarda el conocimiento tributario peruano aprendido de las normas y correcciones de contadores.</p>
+            <strong>Respaldo Normativo Verificable</strong>
+            <p>El asistente consulta primero las leyes registradas antes de responder y muestra los artículos exactos en el panel derecho.</p>
           </div>
           <div className="glossary-item">
-            <strong>RAG (Recuperación Normativa)</strong>
-            <p>Mecanismo por el cual la IA busca primero los párrafos exactos en Supabase antes de redactar, garantizando cero citas inventadas.</p>
+            <strong>Versión del Asistente (v0.1, v0.2...)</strong>
+            <p>Cada versión incorpora el conocimiento acumulado de las respuestas aprobadas y corregidas por los contadores especialistas.</p>
           </div>
           <div className="glossary-item">
-            <strong>Chunks (Fragmentos)</strong>
-            <p>Párrafos o artículos en los que se divide automáticamente cada PDF o ley para buscar con precisión la parte exacta que responde tu pregunta.</p>
+            <strong>Evidencia Insuficiente</strong>
+            <p>Aviso de seguridad que aparece cuando la norma consultada no existe aún en la biblioteca, evitando que el asistente invente artículos.</p>
           </div>
           <div className="glossary-item">
-            <strong>HITL (Human-in-the-Loop)</strong>
-            <p>Entrenamiento supervisado por humanos: los contadores validan y corrigen respuestas para enseñar continuamente a la IA.</p>
+            <strong>Manejo de Conflictos Normativos</strong>
+            <p>Si un Informe SUNAT y una RTF discrepan, el asistente expone ambas posiciones con su nivel jerárquico sin decidir por cuenta propia.</p>
           </div>
           <div className="glossary-item">
-            <strong>Archivo .jsonl</strong>
-            <p>Formato estructurado donde se exportan las preguntas y respuestas aprobadas (una por línea) para entrenar la siguiente versión del adaptador.</p>
-          </div>
-          <div className="glossary-item">
-            <strong>Supabase (PostgreSQL)</strong>
-            <p>Base de datos en la nube que almacena las normas oficiales, los fragmentos de búsqueda y el registro de curaduría HITL.</p>
-          </div>
-          <div className="glossary-item">
-            <strong>Cuantización 4-bit y GPU Serverless</strong>
-            <p>Compresión inteligente del modelo para responder en segundos en GPU y apagar el servidor automáticamente cuando nadie consulta, minimizando costos.</p>
-          </div>
-          <div className="glossary-item">
-            <strong>Motor Determinístico (FV 621 / 617)</strong>
-            <p>Módulo matemático exacto que realizará los cruces SIRE/ERP y el cálculo de casillas; separado estrictamente de la IA generativa.</p>
+            <strong>Separación de Cálculo (FV 621 / 617)</strong>
+            <p>El asistente orienta y explica normativa; los cálculos de casillas y declaraciones se ejecutan aparte con reglas exactas y aprobación humana.</p>
           </div>
         </div>
       </div>
@@ -193,15 +181,15 @@ export function UserManualPage() {
       <div className="card">
         <h3>6. Preguntas Frecuentes</h3>
         <div className="manual-block">
-          <h4>¿Por qué la primera pregunta del día puede tardar ~15 a 25 segundos?</h4>
+          <h4>¿Por qué la primera consulta después de un rato sin uso puede tardar unos segundos más?</h4>
           <p className="manual-text">
-            Para ahorrar costos en la nube, la GPU se apaga automáticamente tras 45 segundos sin consultas. La primera consulta despierta el servidor y carga el modelo; las siguientes preguntas consecutivas responden en 2 a 5 segundos.
+            Cuando nadie realiza consultas, el motor del asistente entra en reposo automático. La primera consulta lo reactiva (~20 a 30 segundos) y las preguntas siguientes responden en pocos segundos.
           </p>
         </div>
         <div className="manual-block">
-          <h4>¿Qué hago si dos normas se contradicen (por ejemplo, un Informe SUNAT y una RTF)?</h4>
+          <h4>¿Qué hago si falta una ley o informe reciente de SUNAT?</h4>
           <p className="manual-text">
-            La IA está diseñada para no tomar partido por cuenta propia: expondrá ambas posiciones con su nivel jerárquico e indicará expresamente el criterio de SUNAT para que el contador tome la decisión final.
+            Entra a <strong>Biblioteca Normativa</strong>, presiona <em>Sincronizar 4 portales oficiales</em> o arrastra directamente el PDF oficial; en segundos quedará disponible para todas las consultas.
           </p>
         </div>
       </div>

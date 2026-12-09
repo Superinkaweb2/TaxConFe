@@ -23,35 +23,35 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             </div>
           </div>
 
-          <p className="nav-section-label">Módulos IA</p>
+          <p className="nav-section-label">Espacio de Trabajo</p>
           <nav className="sidebar-nav">
             <button
               type="button"
               className={`nav-item ${activeTab === "consultations" ? "active" : ""}`}
               onClick={() => onSelectTab("consultations")}
             >
-              <span>Consola de Consultas</span>
-              <span className="nav-desc">Chat tributario + citas FV 621/617</span>
+              <span>Consultas Tributarias</span>
+              <span className="nav-desc">Asistente legal FV 621 y FV 617</span>
             </button>
             <button
               type="button"
               className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
               onClick={() => onSelectTab("documents")}
             >
-              <span>Documentos Normativos</span>
-              <span className="nav-desc">Carga PDF/TXT y jerarquía 1–5</span>
+              <span>Biblioteca Normativa</span>
+              <span className="nav-desc">Leyes, informes SUNAT y RTF</span>
             </button>
             <button
               type="button"
               className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
               onClick={() => onSelectTab("curation")}
             >
-              <span>Curaduría HITL</span>
-              <span className="nav-desc">Validar, corregir y exportar .jsonl</span>
+              <span>Revisión y Aprendizaje</span>
+              <span className="nav-desc">Validar y corregir respuestas</span>
             </button>
           </nav>
 
-          <p className="nav-section-label" style={{ marginTop: 18 }}>Ayuda y Capacitación</p>
+          <p className="nav-section-label" style={{ marginTop: 18 }}>Ayuda</p>
           <nav className="sidebar-nav">
             <button
               type="button"
@@ -59,7 +59,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               onClick={() => onSelectTab("manual")}
             >
               <span>Manual de Usuario</span>
-              <span className="nav-desc">Guía paso a paso y glosario</span>
+              <span className="nav-desc">Guía paso a paso y conceptos</span>
             </button>
           </nav>
         </div>
@@ -67,11 +67,11 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         <div className="sidebar-footer">
           <div className="status-pill">
             <span className="status-dot" />
-            <span>PyTorch 4-bit · GPU bajo demanda</span>
+            <span>Asistente Tributario · Activo</span>
           </div>
           <div className="status-pill">
             <span className="status-dot" />
-            <span>Supabase · Base Normativa</span>
+            <span>Base Normativa Perú · Conectada</span>
           </div>
         </div>
       </aside>

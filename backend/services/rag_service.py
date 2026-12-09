@@ -174,7 +174,7 @@ class RagConsultationService:
         if not retrieved:
             answer_text = (
                 "Insuficiencia de evidencia normativa: no existen documentos citables (niveles 1 a 4) "
-                "indexados en Supabase para sustentar esta consulta. Sube primero la norma correspondiente."
+                "registrados en la biblioteca normativa para sustentar esta consulta. Sube primero la norma correspondiente."
             )
             self._save_pending_curation(
                 consultation_id=consultation_id,

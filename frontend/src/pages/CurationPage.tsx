@@ -28,7 +28,7 @@ export function CurationPage() {
       }
       setEditedResponses(initialEdits);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar las curadurías pendientes");
+      setError(err instanceof Error ? err.message : "No se pudieron cargar las consultas pendientes.");
     } finally {
       setLoading(false);
     }
@@ -55,10 +55,12 @@ export function CurationPage() {
         verified_legal_basis: verifiedLegalBasis,
         reviewer_user_id: reviewerId
       });
-      setMessage(`Registro ${recordId.slice(0, 8)} actualizado (${action}).`);
+      const actionLabel =
+        action === "approve" ? "aprobada" : action === "edit" ? "corregida y guardada" : "descartada";
+      setMessage(`Consulta #${recordId.slice(0, 8)} ${actionLabel}.`);
       await loadPending();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al guardar curaduría");
+      setError(err instanceof Error ? err.message : "No se pudo guardar la revisión.");
     }
   }
 
@@ -66,28 +68,28 @@ export function CurationPage() {
     setError(null);
     setMessage(null);
     try {
-      const result = await exportTrainingDataset(batchVersion);
-      setMessage(`Dataset exportado listo para QLoRA: ${result.dataset_path}`);
+      await exportTrainingDataset(batchVersion);
+      setMessage(`Paquete de aprendizaje ${batchVersion} generado correctamente con los casos aprobados.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al exportar dataset");
+      setError(err instanceof Error ? err.message : "No se pudo exportar el paquete de aprendizaje.");
     }
   }
 
   return (
     <section className="page-scroll">
       <div className="page-header">
-        <h2>Panel de Curaduría y Entrenamiento Continuo (HITL)</h2>
-        <p>Valida, corrige y asigna base legal exacta a cada respuesta para generar los lotes .jsonl de entrenamiento QLoRA.</p>
+        <h2>Revisión y Aprendizaje Continuo</h2>
+        <p>Aprueba o corrige las respuestas del asistente e indica la base legal exacta para mejorar su precisión en próximas versiones.</p>
       </div>
 
       <div className="card">
-        <h3>Control de Revisor y Exportación</h3>
+        <h3>Control de Revisor</h3>
         {error && <div className="alert alert-error">{error}</div>}
         {message && <div className="alert alert-success">{message}</div>}
 
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="reviewer-id">Revisor (Contador)</label>
+            <label htmlFor="reviewer-id">Especialista Revisor</label>
             <input
               id="reviewer-id"
               type="text"
@@ -96,7 +98,7 @@ export function CurationPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="batch-version">Versión de lote .jsonl a exportar</label>
+            <label htmlFor="batch-version">Versión de aprendizaje</label>
             <input
               id="batch-version"
               type="text"
@@ -111,26 +113,26 @@ export function CurationPage() {
             Actualizar pendientes
           </button>
           <button type="button" className="btn btn-navy" onClick={() => void handleExport()}>
-            Exportar aprobados a .jsonl
+            Exportar casos aprobados
           </button>
         </div>
       </div>
 
       {records.length === 0 ? (
         <div className="card">
-          <p className="chunk-body">No hay consultas pendientes de curaduría en este momento.</p>
+          <p className="chunk-body">No hay consultas pendientes de revisión en este momento.</p>
         </div>
       ) : (
         records.map((rec) => (
           <div key={rec.record_id} className="card">
             <div className="chunk-meta">
               <span className="badge badge-amber">Pendiente de revisión</span>
-              <strong>ID #{rec.record_id.slice(0, 8)}</strong>
+              <strong>Registro #{rec.record_id.slice(0, 8)}</strong>
             </div>
             <p><strong>Consulta del contador:</strong> {rec.question}</p>
 
             <div className="field" style={{ marginBottom: 12 }}>
-              <label htmlFor={`edit-${rec.record_id}`}>Respuesta del modelo (editable para corrección)</label>
+              <label htmlFor={`edit-${rec.record_id}`}>Respuesta del asistente (editable para corrección)</label>
               <textarea
                 id={`edit-${rec.record_id}`}
                 rows={4}
@@ -174,7 +176,7 @@ export function CurationPage() {
                 className="btn btn-danger"
                 onClick={() => void handleAction(rec.record_id, "reject")}
               >
-                Rechazar
+                Descartar
               </button>
             </div>
           </div>

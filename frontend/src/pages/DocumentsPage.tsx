@@ -39,7 +39,7 @@ export function DocumentsPage() {
       const items = await fetchNormativeDocuments();
       setDocuments(items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron cargar los documentos");
+      setError(err instanceof Error ? err.message : "No se pudieron cargar las normas registradas.");
     }
   }
 
@@ -68,10 +68,10 @@ export function DocumentsPage() {
         }
         const res = await uploadNormativeDocument(formData);
         summaries.push(
-          `${res.norm_number} (Nivel ${res.hierarchy_level} · ${res.chunks_indexed} fragmentos)`
+          `${res.norm_number} (Nivel ${res.hierarchy_level} · ${res.chunks_indexed} secciones)`
         );
       }
-      setSuccess(`Indexado automáticamente en Supabase: ${summaries.join(" | ")}`);
+      setSuccess(`Norma registrada automáticamente: ${summaries.join(" | ")}`);
       setOverrideNorm("");
       setOverrideLevel("");
       if (fileInputRef.current) {
@@ -79,7 +79,7 @@ export function DocumentsPage() {
       }
       await loadDocuments();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al procesar el archivo");
+      setError(err instanceof Error ? err.message : "No se pudo procesar el archivo.");
     } finally {
       setUploading(false);
     }
@@ -100,11 +100,11 @@ export function DocumentsPage() {
       const report = await syncOfficialSources(undefined, 3);
       setSyncReport(report);
       setSuccess(
-        `Sincronización finalizada: ${report.total_ingested} documentos nuevos y ${report.total_chunks_indexed} fragmentos indexados en Supabase.`
+        `Sincronización completada: ${report.total_ingested} normas nuevas y ${report.total_chunks_indexed} secciones agregadas.`
       );
       await loadDocuments();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al sincronizar las 4 fuentes oficiales");
+      setError(err instanceof Error ? err.message : "No se pudo completar la sincronización de portales oficiales.");
     } finally {
       setSyncing(false);
     }
@@ -113,9 +113,9 @@ export function DocumentsPage() {
   return (
     <section className="page-scroll">
       <div className="page-header">
-        <h2>Repositorio de Documentos Normativos</h2>
+        <h2>Biblioteca Normativa</h2>
         <p>
-          Sube archivos en un clic (clasificación automática de norma, fuente, vigencia y nivel 1–5) o sincroniza directamente las 4 fuentes oficiales peruanas.
+          Sube archivos en un clic (clasificación automática de norma, fuente, vigencia y nivel 1–5) o sincroniza directamente los 4 portales oficiales peruanos.
         </p>
       </div>
 
@@ -123,7 +123,7 @@ export function DocumentsPage() {
       {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
-        <h3>Sincronización Automática de las 4 Fuentes Oficiales</h3>
+        <h3>Sincronización de Portales Oficiales</h3>
         <div className="sources-grid">
           {OFFICIAL_SOURCES.map((src) => {
             const stat = syncReport?.sources.find((s) => s.source_name === src.key);
@@ -134,7 +134,7 @@ export function DocumentsPage() {
                 <span>{src.desc}</span>
                 {stat && (
                   <span className="badge badge-emerald" style={{ marginTop: 6, width: "fit-content" }}>
-                    +{stat.ingested} docs · {stat.chunks_indexed} chunks
+                    +{stat.ingested} normas · {stat.chunks_indexed} secciones
                   </span>
                 )}
               </div>
@@ -147,12 +147,12 @@ export function DocumentsPage() {
           onClick={() => void handleSyncOfficial()}
           disabled={syncing}
         >
-          {syncing ? "Sincronizando las 4 URLs oficiales..." : "Sincronizar 4 fuentes oficiales a Supabase"}
+          {syncing ? "Sincronizando portales oficiales..." : "Sincronizar 4 portales oficiales"}
         </button>
       </div>
 
       <div className="card">
-        <h3>Carga Rápida de Archivos (Sin formularios)</h3>
+        <h3>Carga Rápida de Documentos</h3>
         <div
           className={`dropzone ${dragging ? "dragging" : ""}`}
           onDragOver={(e) => {
@@ -173,11 +173,11 @@ export function DocumentsPage() {
           />
           <p className="dropzone-title">
             {uploading
-              ? "Extrayendo texto, clasificando norma e indexando en Supabase..."
-              : "Arrastra y suelta tus PDF o TXT aquí, o haz clic para seleccionar"}
+              ? "Leyendo documento, clasificando norma y guardando en la biblioteca..."
+              : "Arrastra y suelta tus archivos PDF o TXT aquí, o haz clic para seleccionar"}
           </p>
           <p className="dropzone-sub">
-            El sistema detecta automáticamente el número de norma, fuente, fecha y nivel jerárquico (1 a 5).
+            El sistema identifica automáticamente el número de norma, fuente, fecha de vigencia y nivel jerárquico (1 a 5).
           </p>
         </div>
 
@@ -186,13 +186,13 @@ export function DocumentsPage() {
           className="advanced-toggle"
           onClick={() => setShowAdvanced((prev) => !prev)}
         >
-          {showAdvanced ? "Ocultar ajustes manuales" : "Ajustar metadatos manualmente (opcional)"}
+          {showAdvanced ? "Ocultar ajustes manuales" : "Ajustar clasificación manualmente (opcional)"}
         </button>
 
         {showAdvanced && (
           <div className="form-grid" style={{ marginTop: 12, marginBottom: 0 }}>
             <div className="field">
-              <label htmlFor="adv-norm">Forzar Número de Norma (opcional)</label>
+              <label htmlFor="adv-norm">Número de Norma (opcional)</label>
               <input
                 id="adv-norm"
                 type="text"
@@ -202,7 +202,7 @@ export function DocumentsPage() {
               />
             </div>
             <div className="field">
-              <label htmlFor="adv-level">Forzar Nivel Jerárquico (opcional)</label>
+              <label htmlFor="adv-level">Nivel Jerárquico (opcional)</label>
               <select
                 id="adv-level"
                 value={overrideLevel}
@@ -221,10 +221,10 @@ export function DocumentsPage() {
       </div>
 
       <div className="card">
-        <h3>Documentos Indexados en Supabase ({documents.length})</h3>
+        <h3>Normas Registradas ({documents.length})</h3>
         {documents.length === 0 ? (
           <p className="chunk-body">
-            Aún no hay documentos cargados. Presiona "Sincronizar 4 fuentes oficiales" o arrastra un PDF arriba.
+            Aún no hay normas cargadas. Presiona "Sincronizar 4 portales oficiales" o arrastra un PDF arriba.
           </p>
         ) : (
           <table className="table">

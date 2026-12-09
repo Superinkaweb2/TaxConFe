@@ -67,7 +67,7 @@ export function ConsultationsPage() {
       setMessages((prev) => [...prev, assistantMsg]);
       setSelectedMessageId(assistantId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al consultar el modelo");
+      setError(err instanceof Error ? err.message : "No se pudo completar la consulta en este momento.");
     } finally {
       setLoading(false);
     }
@@ -95,15 +95,15 @@ export function ConsultationsPage() {
       <section className="chat-column">
         <header className="chat-topbar">
           <div>
-            <h2>Consola de Consultas Tributarias</h2>
-            <p>Orientador normativo Perú · Cero citas inventadas · Registro automático en Curaduría HITL</p>
+            <h2>Consultas Tributarias</h2>
+            <p>Orientador normativo Perú · Respaldo legal verificable · Sin citas inventadas</p>
           </div>
           <label className="topk-control">
-            <span>Fragmentos</span>
+            <span>Fuentes a revisar</span>
             <select value={topK} onChange={(e) => setTopK(Number(e.target.value))}>
-              <option value={3}>Top 3</option>
-              <option value={4}>Top 4</option>
-              <option value={6}>Top 6</option>
+              <option value={3}>3 fuentes</option>
+              <option value={4}>4 fuentes</option>
+              <option value={6}>6 fuentes</option>
             </select>
           </label>
         </header>
@@ -115,8 +115,8 @@ export function ConsultationsPage() {
             <div className="chat-empty">
               <h3>Consulta tributaria con respaldo normativo</h3>
               <p>
-                Escribe una pregunta sobre FV 621, FV 617, IGV, Renta o retenciones. El motor recupera
-                fragmentos citables (niveles 1 a 4) desde Supabase y genera la respuesta con tu modelo PyTorch local.
+                Escribe una pregunta sobre FV 621, FV 617, IGV, Renta o retenciones. El asistente revisa
+                la normativa vigente registrada (Niveles 1 a 4) y te muestra los artículos exactos en paralelo.
               </p>
               <div className="prompt-chips">
                 {SAMPLE_QUESTIONS.map((sample) => (
@@ -138,25 +138,25 @@ export function ConsultationsPage() {
                 className={`msg-row ${msg.role} ${activeAssistantMsg?.id === msg.id ? "selected" : ""}`}
               >
                 <div className="msg-label">
-                  <span>{msg.role === "user" ? "Contador" : "tax_con_fe · IA Tributaria"}</span>
-                  {msg.adapterVersion && <span className="badge badge-emerald">{msg.adapterVersion}</span>}
+                  <span>{msg.role === "user" ? "Contador" : "tax_con_fe · Asistente Tributario"}</span>
+                  {msg.adapterVersion && <span className="badge badge-emerald">Versión {msg.adapterVersion}</span>}
                   {msg.insufficientEvidence && <span className="badge badge-amber">Evidencia insuficiente</span>}
                 </div>
                 <div className="msg-bubble">{msg.text}</div>
                 {msg.role === "assistant" && (
                   <div className="msg-meta">
                     <span className="badge">
-                      {msg.chunks?.length ?? 0} fuentes recuperadas
+                      {msg.chunks?.length ?? 0} fuentes consultadas
                     </span>
                     {msg.consultationId && (
-                      <span className="badge">HITL #{msg.consultationId.slice(0, 8)}</span>
+                      <span className="badge">Registro #{msg.consultationId.slice(0, 8)}</span>
                     )}
                     <button
                       type="button"
                       className="btn btn-ghost"
                       onClick={() => setSelectedMessageId(msg.id)}
                     >
-                      Ver evidencia en panel derecho
+                      Ver respaldo legal
                     </button>
                   </div>
                 )}
@@ -166,8 +166,8 @@ export function ConsultationsPage() {
 
           {loading && (
             <div className="msg-row assistant">
-              <div className="msg-label">tax_con_fe · IA Tributaria</div>
-              <div className="msg-bubble">Recuperando normativa en Supabase y generando respuesta en GPU local...</div>
+              <div className="msg-label">tax_con_fe · Asistente Tributario</div>
+              <div className="msg-bubble">Consultando normativa vigente y preparando respuesta...</div>
             </div>
           )}
         </div>
@@ -187,30 +187,30 @@ export function ConsultationsPage() {
             </button>
           </div>
           <p className="composer-hint">
-            Solo se citan fuentes de Niveles 1 a 4. Las respuestas se envían automáticamente a Curaduría HITL.
+            Solo se citan normas oficiales (Niveles 1 a 4). Cada respuesta queda disponible en Revisión y Aprendizaje.
           </p>
         </form>
       </section>
 
       <aside className="evidence-column">
         <header className="evidence-header">
-          <h3>Evidencia Normativa Rankeada</h3>
+          <h3>Respaldo Normativo</h3>
           <p>
             {activeAssistantMsg
-              ? `Mostrando ${activeAssistantMsg.chunks?.length ?? 0} fragmentos de la consulta seleccionada`
-              : "Fragmentos recuperados de Supabase (Niveles 1–4)"}
+              ? `Mostrando ${activeAssistantMsg.chunks?.length ?? 0} extractos legales de la consulta seleccionada`
+              : "Extractos oficiales verificados (Niveles 1 a 4)"}
           </p>
         </header>
 
         <div className="evidence-scroll">
           {!activeAssistantMsg ? (
             <p className="chunk-body">
-              Realiza una consulta en el chat para inspeccionar en paralelo los fragmentos legales recuperados.
+              Realiza una consulta en el chat para visualizar en paralelo los artículos y normas que sustentan la respuesta.
             </p>
           ) : !activeAssistantMsg.chunks || activeAssistantMsg.chunks.length === 0 ? (
             <div className="alert alert-warning">
-              No se encontraron fragmentos citables en Supabase para esta consulta. Carga normas en la pestaña
-              Documentos Normativos o ejecuta los scrapers oficiales.
+              No se encontraron normas citables para esta consulta. Carga la norma correspondiente en la pestaña
+              Biblioteca Normativa o sincroniza los portales oficiales.
             </div>
           ) : (
             activeAssistantMsg.chunks.map((chunk) => (
