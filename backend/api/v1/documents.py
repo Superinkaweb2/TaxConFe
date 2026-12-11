@@ -9,7 +9,7 @@ from backend.db.supabase_client import SupabaseRestClient
 from data_pipeline.extractors.pdf_extractor import PdfTextExtractor
 from data_pipeline.processing.hierarchical_chunker import HierarchicalChunker
 from data_pipeline.processing.metadata_classifier import classify_normative_metadata
-from data_pipeline.schemas import NormativeDocument, SourceHierarchyLevel
+from data_pipeline.schemas import NormativeDocument, SourceHierarchyLevel, SourceNameLiteral
 from data_pipeline.scrapers.sync_runner import (
     OfficialSyncReport,
     sync_official_sources_to_supabase,
@@ -43,7 +43,15 @@ class DocumentListItem(BaseModel):
 
 class OfficialSyncRequest(BaseModel):
     sources: list[str] = Field(
-        default_factory=lambda: ["sunat", "el_peruano", "congreso", "gob_pe_congreso"]
+        default_factory=lambda: [
+            "sunat",
+            "el_peruano",
+            "congreso",
+            "gob_pe_congreso",
+            "tribunal_fiscal_gob",
+            "tribunal_fiscal_mef",
+            "sbs",
+        ]
     )
     max_per_source: int = 4
 
@@ -86,9 +94,7 @@ async def sync_official_normative_sources(
 @router.post("/upload", response_model=DocumentUploadResponse)
 async def upload_normative_document(
     file: UploadFile = File(...),
-    source_name: Optional[
-        Literal["sunat", "el_peruano", "congreso", "gob_pe_congreso", "accountant_upload"]
-    ] = Form(None),
+    source_name: Optional[SourceNameLiteral] = Form(None),
     norm_number: Optional[str] = Form(None),
     title: Optional[str] = Form(None),
     hierarchy_level: Optional[SourceHierarchyLevel] = Form(None),

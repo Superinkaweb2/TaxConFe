@@ -10,7 +10,10 @@ from data_pipeline.scrapers.congreso import CongresoScraper
 from data_pipeline.scrapers.el_peruano import ElPeruanoScraper
 from data_pipeline.scrapers.gob_pe_congreso import GobPeCongresoScraper
 from data_pipeline.scrapers.http_utils import is_substantive_legal_document
+from data_pipeline.scrapers.sbs import SbsScraper
 from data_pipeline.scrapers.sunat import SunatScraper
+from data_pipeline.scrapers.tribunal_fiscal_gob import TribunalFiscalGobScraper
+from data_pipeline.scrapers.tribunal_fiscal_mef import TribunalFiscalMefScraper
 
 
 class SourceSyncSummary(BaseModel):
@@ -33,6 +36,9 @@ SCRAPER_REGISTRY = {
     "el_peruano": ElPeruanoScraper,
     "congreso": CongresoScraper,
     "gob_pe_congreso": GobPeCongresoScraper,
+    "tribunal_fiscal_gob": TribunalFiscalGobScraper,
+    "tribunal_fiscal_mef": TribunalFiscalMefScraper,
+    "sbs": SbsScraper,
 }
 
 

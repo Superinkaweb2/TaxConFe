@@ -2,16 +2,16 @@ export function UserManualPage() {
   return (
     <section className="page-scroll">
       <div className="page-header">
-        <h2>Manual de Usuario — tax_con_fe</h2>
+        <h2>Manual de Usuario — Tax Con Fe</h2>
         <p>
           Guía práctica para contadores y revisores tributarios: cómo realizar consultas, cargar normativa oficial y enseñar al asistente con tus validaciones.
         </p>
       </div>
 
       <div className="card">
-        <h3>1. ¿Qué es tax_con_fe y cómo funciona?</h3>
+        <h3>1. ¿Qué es Tax Con Fe y cómo funciona?</h3>
         <p className="manual-text">
-          <strong>tax_con_fe</strong> es un asistente tributario especializado en normativa peruana (SUNAT, FV 621 y FV 617). Antes de responder, revisa los artículos exactos de nuestra biblioteca normativa oficial y te muestra las fuentes legales en paralelo para evitar citas inventadas.
+          <strong>Tax Con Fe</strong> es un asistente tributario especializado en normativa peruana (SUNAT, FV 621 y FV 617). Antes de responder, revisa los artículos exactos de nuestra biblioteca normativa oficial y te muestra las fuentes legales en paralelo para evitar citas inventadas.
         </p>
         <div className="manual-steps">
           <div className="manual-step">
@@ -98,7 +98,8 @@ export function UserManualPage() {
         <p className="manual-text">
           Toda norma registrada se clasifica del 1 al 5 para respetar la jerarquía legal peruana y garantizar citas válidas:
         </p>
-        <table className="table">
+        <div className="table-responsive">
+          <table className="table">
           <thead>
             <tr>
               <th>Nivel</th>
@@ -145,7 +146,8 @@ export function UserManualPage() {
               <td>Solo referencia interna; bloqueado automáticamente para citas.</td>
             </tr>
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
 
       <div className="card">

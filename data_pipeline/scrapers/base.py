@@ -6,8 +6,19 @@ from pydantic import BaseModel
 from data_pipeline.schemas import SourceHierarchyLevel
 
 
+OfficialScraperSource = Literal[
+    "sunat",
+    "el_peruano",
+    "congreso",
+    "gob_pe_congreso",
+    "tribunal_fiscal_gob",
+    "tribunal_fiscal_mef",
+    "sbs",
+]
+
+
 class ScrapedArtifact(BaseModel):
-    source_name: Literal["sunat", "el_peruano", "congreso", "gob_pe_congreso"]
+    source_name: OfficialScraperSource
     url: str
     content_type: Literal["html", "pdf"]
     norm_number: str

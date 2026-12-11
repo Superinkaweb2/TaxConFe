@@ -6,7 +6,7 @@ import requests
 from data_pipeline.extractors.html_extractor import HtmlTextExtractor
 from data_pipeline.extractors.pdf_extractor import PdfTextExtractor
 from data_pipeline.processing.metadata_classifier import classify_normative_metadata
-from data_pipeline.scrapers.base import ScrapedArtifact
+from data_pipeline.scrapers.base import OfficialScraperSource, ScrapedArtifact
 
 
 DEFAULT_HEADERS = {
@@ -42,6 +42,13 @@ TAX_KEYWORDS = (
     "ley",
     "resolucion",
     "resolución",
+    "tribunal fiscal",
+    "rtf",
+    "jurisprudencia",
+    "observancia obligatoria",
+    "tipo de cambio",
+    "sbs",
+    "superintendencia",
 )
 
 LEGAL_PROSE_MARKERS = (
@@ -149,7 +156,7 @@ def discover_links_from_seeds(
 
 
 def fetch_url_as_artifact(
-    source_name: Literal["sunat", "el_peruano", "congreso", "gob_pe_congreso"],
+    source_name: OfficialScraperSource,
     url: str,
     output_dir: Path,
     timeout: int = 20,

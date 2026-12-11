@@ -49,7 +49,15 @@ export async function syncOfficialSources(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      sources: sources ?? ["sunat", "el_peruano", "congreso", "gob_pe_congreso"],
+      sources: sources ?? [
+        "sunat",
+        "el_peruano",
+        "congreso",
+        "gob_pe_congreso",
+        "tribunal_fiscal_gob",
+        "tribunal_fiscal_mef",
+        "sbs"
+      ],
       max_per_source: maxPerSource
     })
   });

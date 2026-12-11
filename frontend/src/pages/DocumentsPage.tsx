@@ -4,6 +4,7 @@ import {
   syncOfficialSources,
   uploadNormativeDocument
 } from "../api/client";
+import { UploadCloudIcon } from "../components/Icons";
 import type { DocumentListItemDto, OfficialSyncReportDto } from "../types/api";
 
 const HIERARCHY_LABELS: Record<number, string> = {
@@ -18,7 +19,10 @@ const OFFICIAL_SOURCES = [
   { key: "sunat", name: "SUNAT", url: "sunat.gob.pe", desc: "TUO IGV/Renta, informes y resoluciones" },
   { key: "el_peruano", name: "El Peruano", url: "elperuano.pe", desc: "Normas Legales tributarias y MEF" },
   { key: "congreso", name: "Congreso", url: "congreso.gob.pe", desc: "Archivo Digital de la Legislación" },
-  { key: "gob_pe_congreso", name: "Gob.pe Congreso", url: "gob.pe/congreso", desc: "Publicaciones legislativas vigentes" }
+  { key: "gob_pe_congreso", name: "Gob.pe Congreso", url: "gob.pe/congreso", desc: "Publicaciones legislativas vigentes" },
+  { key: "tribunal_fiscal_gob", name: "Tribunal Fiscal (Gob.pe)", url: "gob.pe/72915", desc: "Portal oficial del Tribunal Fiscal" },
+  { key: "tribunal_fiscal_mef", name: "Tribunal Fiscal (MEF)", url: "mef.gob.pe", desc: "Jurisprudencia y resoluciones RTF" },
+  { key: "sbs", name: "SBS", url: "sbs.gob.pe", desc: "Tipos de cambio y normativa financiera" }
 ];
 
 export function DocumentsPage() {
@@ -115,7 +119,7 @@ export function DocumentsPage() {
       <div className="page-header">
         <h2>Biblioteca Normativa</h2>
         <p>
-          Sube archivos en un clic (clasificación automática de norma, fuente, vigencia y nivel 1–5) o sincroniza directamente los 4 portales oficiales peruanos.
+          Sube archivos en un clic (clasificación automática de norma, fuente, vigencia y nivel 1–5) o sincroniza directamente los 7 portales oficiales peruanos.
         </p>
       </div>
 
@@ -123,7 +127,7 @@ export function DocumentsPage() {
       {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
-        <h3>Sincronización de Portales Oficiales</h3>
+        <h3>Sincronización de 7 Portales Oficiales</h3>
         <div className="sources-grid">
           {OFFICIAL_SOURCES.map((src) => {
             const stat = syncReport?.sources.find((s) => s.source_name === src.key);
@@ -147,7 +151,7 @@ export function DocumentsPage() {
           onClick={() => void handleSyncOfficial()}
           disabled={syncing}
         >
-          {syncing ? "Sincronizando portales oficiales..." : "Sincronizar 4 portales oficiales"}
+          {syncing ? "Sincronizando los 7 portales oficiales..." : "Sincronizar 7 portales oficiales"}
         </button>
       </div>
 
@@ -171,6 +175,9 @@ export function DocumentsPage() {
             style={{ display: "none" }}
             onChange={(e) => void processFiles(e.target.files)}
           />
+          <div className="dropzone-icon">
+            <UploadCloudIcon size={30} />
+          </div>
           <p className="dropzone-title">
             {uploading
               ? "Leyendo documento, clasificando norma y guardando en la biblioteca..."
@@ -224,35 +231,37 @@ export function DocumentsPage() {
         <h3>Normas Registradas ({documents.length})</h3>
         {documents.length === 0 ? (
           <p className="chunk-body">
-            Aún no hay normas cargadas. Presiona "Sincronizar 4 portales oficiales" o arrastra un PDF arriba.
+            Aún no hay normas cargadas. Presiona "Sincronizar 7 portales oficiales" o arrastra un PDF arriba.
           </p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Norma</th>
-                <th>Título</th>
-                <th>Jerarquía</th>
-                <th>Fuente</th>
-                <th>Vigencia</th>
-              </tr>
-            </thead>
-            <tbody>
-              {documents.map((doc) => (
-                <tr key={doc.id}>
-                  <td><strong>{doc.norm_number}</strong></td>
-                  <td>{doc.title}</td>
-                  <td>
-                    <span className={`badge ${doc.hierarchy_level === 5 ? "badge-amber" : "badge-emerald"}`}>
-                      {HIERARCHY_LABELS[doc.hierarchy_level] ?? `Nivel ${doc.hierarchy_level}`}
-                    </span>
-                  </td>
-                  <td>{doc.source_name}</td>
-                  <td>{doc.effective_from ?? "-"}</td>
+          <div className="table-responsive">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Norma</th>
+                  <th>Título</th>
+                  <th>Jerarquía</th>
+                  <th>Fuente</th>
+                  <th>Vigencia</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {documents.map((doc) => (
+                  <tr key={doc.id}>
+                    <td><strong>{doc.norm_number}</strong></td>
+                    <td>{doc.title}</td>
+                    <td>
+                      <span className={`badge ${doc.hierarchy_level === 5 ? "badge-amber" : "badge-emerald"}`}>
+                        {HIERARCHY_LABELS[doc.hierarchy_level] ?? `Nivel ${doc.hierarchy_level}`}
+                      </span>
+                    </td>
+                    <td>{doc.source_name}</td>
+                    <td>{doc.effective_from ?? "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </section>

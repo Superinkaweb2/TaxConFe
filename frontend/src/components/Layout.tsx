@@ -1,4 +1,17 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useAppAuth } from "../auth/AuthBridge";
+import {
+  BrandMarkIcon,
+  ChatIcon,
+  CheckShieldIcon,
+  GuideIcon,
+  LibraryIcon,
+  LogoutIcon,
+  MenuIcon,
+  MoonIcon,
+  SunIcon
+} from "./Icons";
+import { useTheme } from "../theme/ThemeContext";
 
 export type ActiveTab = "documents" | "consultations" | "curation" | "manual";
 
@@ -8,19 +21,71 @@ interface LayoutProps {
   children: ReactNode;
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "TC";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
+  const { user, logout } = useAppAuth();
+  const { theme, toggleTheme } = useTheme();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  function selectAndClose(tab: ActiveTab) {
+    onSelectTab(tab);
+    setDrawerOpen(false);
+  }
+
   return (
     <div className="workspace-shell">
-      <aside className="sidebar">
+      <header className="mobile-appbar">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => setDrawerOpen((prev) => !prev)}
+          aria-label="Abrir navegación"
+        >
+          <MenuIcon size={20} />
+        </button>
+        <div className="mobile-brand">
+          <BrandMarkIcon size={32} />
+          <strong>Tax Con Fe</strong>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={toggleTheme}
+          aria-label={theme === "dark" ? "Modo claro" : "Modo oscuro"}
+        >
+          {theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+        </button>
+      </header>
+
+      {drawerOpen && (
+        <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
+      )}
+
+      <aside className={`sidebar ${drawerOpen ? "open" : ""}`}>
         <div>
           <div className="sidebar-brand">
             <div className="brand-mark">
-              <div className="brand-emblem">TF</div>
+              <BrandMarkIcon size={42} />
               <div>
-                <h1 className="brand-title">tax_con_fe</h1>
+                <h1 className="brand-title">Tax Con Fe</h1>
                 <p className="brand-sub">Estudio Tributario Perú</p>
               </div>
             </div>
+            <button
+              type="button"
+              className="theme-toggle-sidebar"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+              aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+            >
+              {theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            </button>
           </div>
 
           <p className="nav-section-label">Espacio de Trabajo</p>
@@ -28,38 +93,50 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             <button
               type="button"
               className={`nav-item ${activeTab === "consultations" ? "active" : ""}`}
-              onClick={() => onSelectTab("consultations")}
+              onClick={() => selectAndClose("consultations")}
             >
-              <span>Consultas Tributarias</span>
-              <span className="nav-desc">Asistente legal FV 621 y FV 617</span>
+              <ChatIcon size={18} className="nav-icon" />
+              <div className="nav-item-text">
+                <span>Consultas Tributarias</span>
+                <span className="nav-desc">FV 621, FV 617 y respaldo legal</span>
+              </div>
             </button>
             <button
               type="button"
               className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
-              onClick={() => onSelectTab("documents")}
+              onClick={() => selectAndClose("documents")}
             >
-              <span>Biblioteca Normativa</span>
-              <span className="nav-desc">Leyes, informes SUNAT y RTF</span>
+              <LibraryIcon size={18} className="nav-icon" />
+              <div className="nav-item-text">
+                <span>Biblioteca Normativa</span>
+                <span className="nav-desc">7 portales oficiales y carga PDF</span>
+              </div>
             </button>
             <button
               type="button"
               className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
-              onClick={() => onSelectTab("curation")}
+              onClick={() => selectAndClose("curation")}
             >
-              <span>Revisión y Aprendizaje</span>
-              <span className="nav-desc">Validar y corregir respuestas</span>
+              <CheckShieldIcon size={18} className="nav-icon" />
+              <div className="nav-item-text">
+                <span>Revisión y Aprendizaje</span>
+                <span className="nav-desc">Validar y corregir criterios</span>
+              </div>
             </button>
           </nav>
 
-          <p className="nav-section-label" style={{ marginTop: 18 }}>Ayuda</p>
+          <p className="nav-section-label" style={{ marginTop: 20 }}>Ayuda</p>
           <nav className="sidebar-nav">
             <button
               type="button"
               className={`nav-item ${activeTab === "manual" ? "active" : ""}`}
-              onClick={() => onSelectTab("manual")}
+              onClick={() => selectAndClose("manual")}
             >
-              <span>Manual de Usuario</span>
-              <span className="nav-desc">Guía paso a paso y conceptos</span>
+              <GuideIcon size={18} className="nav-icon" />
+              <div className="nav-item-text">
+                <span>Manual de Usuario</span>
+                <span className="nav-desc">Guía paso a paso y bases legales</span>
+              </div>
             </button>
           </nav>
         </div>
@@ -67,12 +144,30 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         <div className="sidebar-footer">
           <div className="status-pill">
             <span className="status-dot" />
-            <span>Asistente Tributario · Activo</span>
+            <span>Asistente Tributario · En línea</span>
           </div>
-          <div className="status-pill">
-            <span className="status-dot" />
-            <span>Base Normativa Perú · Conectada</span>
-          </div>
+          {user && (
+            <div className="profile-box">
+              {user.picture ? (
+                <img src={user.picture} alt={user.name} className="profile-avatar-img" />
+              ) : (
+                <div className="profile-avatar-monogram">{getInitials(user.name)}</div>
+              )}
+              <div className="profile-meta">
+                <strong>{user.name}</strong>
+                <span>{user.email}</span>
+              </div>
+              <button
+                type="button"
+                className="profile-logout-btn"
+                onClick={logout}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+              >
+                <LogoutIcon size={16} />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 

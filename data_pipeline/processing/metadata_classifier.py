@@ -3,16 +3,10 @@ from pathlib import Path
 import re
 from typing import Literal, Optional
 from pydantic import BaseModel
-from data_pipeline.schemas import SourceHierarchyLevel
+from data_pipeline.schemas import SourceHierarchyLevel, SourceNameLiteral
 
 
-SourceLiteral = Literal[
-    "sunat",
-    "el_peruano",
-    "congreso",
-    "gob_pe_congreso",
-    "accountant_upload",
-]
+SourceLiteral = SourceNameLiteral
 
 SPANISH_MONTHS = {
     "enero": 1,
@@ -68,6 +62,12 @@ def _detect_source(text_head: str, url: Optional[str], fallback: SourceLiteral) 
         return "sunat"
     if "elperuano.pe" in url_lower:
         return "el_peruano"
+    if "mef.gob.pe" in url_lower:
+        return "tribunal_fiscal_mef"
+    if "tribunal-fiscal" in url_lower:
+        return "tribunal_fiscal_gob"
+    if "sbs.gob.pe" in url_lower:
+        return "sbs"
     if "gob.pe/congreso" in url_lower or "gob.pe/institucion/congreso" in url_lower:
         return "gob_pe_congreso"
     if "congreso.gob.pe" in url_lower:
@@ -128,7 +128,10 @@ def _detect_hierarchy(text_head: str, source_name: SourceLiteral) -> SourceHiera
     if any(marker in lower for marker in normative_markers):
         return SourceHierarchyLevel.NORMA_VIGENTE
 
-    if source_name in ("sunat", "el_peruano", "congreso", "gob_pe_congreso"):
+    if source_name in ("tribunal_fiscal_gob", "tribunal_fiscal_mef"):
+        return SourceHierarchyLevel.OTRAS_RTF_CASACIONES
+
+    if source_name in ("sunat", "el_peruano", "congreso", "gob_pe_congreso", "sbs"):
         return SourceHierarchyLevel.NORMA_VIGENTE
 
     return SourceHierarchyLevel.SENAL_ESPECIALISTA_NO_CITABLE

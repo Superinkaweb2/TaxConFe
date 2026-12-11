@@ -4,13 +4,15 @@ import {
   fetchPendingCurations,
   submitCurationFeedback
 } from "../api/client";
+import { useAppAuth } from "../auth/AuthBridge";
 import type { CurationRecordDto } from "../types/api";
 
 export function CurationPage() {
+  const { user } = useAppAuth();
   const [records, setRecords] = useState<CurationRecordDto[]>([]);
   const [editedResponses, setEditedResponses] = useState<Record<string, string>>({});
   const [legalBases, setLegalBases] = useState<Record<string, string>>({});
-  const [reviewerId, setReviewerId] = useState("contador_revisor_1");
+  const [reviewerId, setReviewerId] = useState(user?.email || user?.name || "contador_revisor_1");
   const [batchVersion, setBatchVersion] = useState("v0.2");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);

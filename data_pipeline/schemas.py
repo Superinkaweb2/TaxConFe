@@ -4,6 +4,19 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+SourceNameLiteral = Literal[
+    "sunat",
+    "el_peruano",
+    "congreso",
+    "gob_pe_congreso",
+    "tribunal_fiscal_gob",
+    "tribunal_fiscal_mef",
+    "sbs",
+    "bateria_ff",
+    "accountant_upload",
+]
+
+
 class SourceHierarchyLevel(IntEnum):
     NORMA_VIGENTE = 1
     INFORME_OFICIO_SUNAT = 2
@@ -14,13 +27,7 @@ class SourceHierarchyLevel(IntEnum):
 
 class NormativeDocument(BaseModel):
     document_id: Optional[str] = None
-    source_name: Literal[
-        "sunat",
-        "el_peruano",
-        "congreso",
-        "gob_pe_congreso",
-        "accountant_upload",
-    ]
+    source_name: SourceNameLiteral
     source_url: Optional[str] = None
     norm_number: str
     title: str
