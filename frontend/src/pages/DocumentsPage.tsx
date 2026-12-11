@@ -1,6 +1,7 @@
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import {
   fetchNormativeDocuments,
+  importNormativeUrl,
   syncOfficialSources,
   uploadNormativeDocument
 } from "../api/client";
@@ -33,6 +34,8 @@ export function DocumentsPage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [overrideNorm, setOverrideNorm] = useState("");
   const [overrideLevel, setOverrideLevel] = useState("");
+  const [importUrl, setImportUrl] = useState("");
+  const [importingUrl, setImportingUrl] = useState(false);
   const [syncReport, setSyncReport] = useState<OfficialSyncReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -95,6 +98,28 @@ export function DocumentsPage() {
     void processFiles(event.dataTransfer.files);
   }
 
+  async function handleImportUrl() {
+    const trimmed = importUrl.trim();
+    if (!trimmed) {
+      return;
+    }
+    setImportingUrl(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await importNormativeUrl(trimmed);
+      setSuccess(
+        `Enlace importado: ${res.norm_number} (Nivel ${res.hierarchy_level} · ${res.chunks_indexed} secciones)`
+      );
+      setImportUrl("");
+      await loadDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo importar la URL indicada.");
+    } finally {
+      setImportingUrl(false);
+    }
+  }
+
   async function handleSyncOfficial() {
     setSyncing(true);
     setError(null);
@@ -103,8 +128,9 @@ export function DocumentsPage() {
     try {
       const report = await syncOfficialSources(undefined, 3);
       setSyncReport(report);
+      const totalAlready = report.sources.reduce((acc, s) => acc + s.skipped_duplicates, 0);
       setSuccess(
-        `Sincronización completada: ${report.total_ingested} normas nuevas y ${report.total_chunks_indexed} secciones agregadas.`
+        `Sincronización completada: ${report.total_ingested} normas nuevas, ${totalAlready} ya al día y ${report.total_chunks_indexed} secciones agregadas.`
       );
       await loadDocuments();
     } catch (err) {
@@ -138,7 +164,11 @@ export function DocumentsPage() {
                 <span>{src.desc}</span>
                 {stat && (
                   <span className="badge badge-emerald" style={{ marginTop: 6, width: "fit-content" }}>
-                    +{stat.ingested} normas · {stat.chunks_indexed} secciones
+                    {stat.ingested > 0
+                      ? `+${stat.ingested} nuevas · ${stat.chunks_indexed} secciones`
+                      : stat.skipped_duplicates > 0
+                        ? `✓ ${stat.skipped_duplicates} al día`
+                        : "Sin novedades nuevas"}
                   </span>
                 )}
               </div>
@@ -186,6 +216,33 @@ export function DocumentsPage() {
           <p className="dropzone-sub">
             El sistema identifica automáticamente el número de norma, fuente, fecha de vigencia y nivel jerárquico (1 a 5).
           </p>
+        </div>
+
+        <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+          <input
+            type="url"
+            placeholder="O pega aquí una URL oficial (HTML o PDF de SUNAT, El Peruano, MEF, Gob.pe, SBS)..."
+            value={importUrl}
+            onChange={(e) => setImportUrl(e.target.value)}
+            style={{
+              flex: 1,
+              minWidth: 260,
+              border: "1px solid var(--border-strong)",
+              borderRadius: 10,
+              padding: "10px 14px",
+              background: "var(--surface)",
+              color: "var(--text-primary)",
+              fontSize: 13.5
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-navy"
+            onClick={() => void handleImportUrl()}
+            disabled={importingUrl || !importUrl.trim()}
+          >
+            {importingUrl ? "Importando enlace..." : "Importar URL"}
+          </button>
         </div>
 
         <button

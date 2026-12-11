@@ -1,9 +1,8 @@
 import hashlib
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 import uuid
 from pydantic import BaseModel, Field
-from backend.db.supabase_client import SupabaseRestClient
 from data_pipeline.processing.hierarchical_chunker import HierarchicalChunker
 from data_pipeline.schemas import NormativeDocument, SourceHierarchyLevel
 from data_pipeline.scrapers.congreso import CongresoScraper
@@ -46,9 +45,13 @@ def sync_official_sources_to_supabase(
     sources: Optional[list[str]] = None,
     max_per_source: int = 4,
     raw_dir: Path = Path("data/raw"),
-    supabase_client: Optional[SupabaseRestClient] = None,
+    supabase_client: Optional[Any] = None,
 ) -> OfficialSyncReport:
-    client = supabase_client or SupabaseRestClient()
+    if supabase_client is None:
+        from backend.db.supabase_client import SupabaseRestClient
+        client = SupabaseRestClient()
+    else:
+        client = supabase_client
     chunker = HierarchicalChunker()
     selected = sources or list(SCRAPER_REGISTRY.keys())
     report = OfficialSyncReport()

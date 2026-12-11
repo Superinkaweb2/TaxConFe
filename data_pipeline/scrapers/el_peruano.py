@@ -7,9 +7,12 @@ from data_pipeline.scrapers.http_utils import discover_links_from_seeds, fetch_u
 
 class ElPeruanoScraper(BaseNormativeScraper):
     base_url = "https://elperuano.pe/"
+    direct_urls = [
+        "https://busquedas.elperuano.pe/dispositivo/NL/2076329-1",
+    ]
     seed_urls = [
+        "https://busquedas.elperuano.pe/",
         "https://elperuano.pe/normaslegales",
-        "https://elperuano.pe/",
     ]
 
     def discover(self, since: Optional[date] = None, max_items: int = 6) -> list[str]:
@@ -17,6 +20,7 @@ class ElPeruanoScraper(BaseNormativeScraper):
             seed_urls=self.seed_urls,
             allowed_domains=("elperuano.pe",),
             max_links=max_items,
+            direct_urls=self.direct_urls,
         )
 
     def fetch(self, url: str, output_dir: Path) -> ScrapedArtifact:

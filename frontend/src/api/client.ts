@@ -41,6 +41,18 @@ export async function uploadNormativeDocument(formData: FormData): Promise<Docum
   return response.json();
 }
 
+export async function importNormativeUrl(url: string): Promise<DocumentUploadResponseDto> {
+  const response = await fetch(`${API_BASE_URL}/documents/import-url`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url })
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return response.json();
+}
+
 export async function syncOfficialSources(
   sources?: string[],
   maxPerSource = 4

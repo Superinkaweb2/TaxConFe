@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import Iterable
 from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import requests
@@ -49,6 +49,21 @@ TAX_KEYWORDS = (
     "tipo de cambio",
     "sbs",
     "superintendencia",
+    "dispositivo",
+    "cdi",
+    "convenio",
+)
+
+IGNORED_URL_PATTERNS = (
+    "/noticia/",
+    "guia-usuario",
+    "guia1.pdf",
+    "login.html",
+    "inicio.aspx",
+    "constituciones.aspx",
+    "facebook.com",
+    "twitter.com",
+    "youtube.com",
 )
 
 LEGAL_PROSE_MARKERS = (
@@ -69,6 +84,10 @@ LEGAL_PROSE_MARKERS = (
     "contribuyente",
     "retención",
     "retencion",
+    "convenio",
+    "tribunal fiscal",
+    "tipo de cambio",
+    "superintendencia de banca",
 )
 
 SPA_SHELL_MARKERS = (
@@ -83,22 +102,29 @@ SPA_SHELL_MARKERS = (
 
 
 def is_tax_relevant(text: str, url: str) -> bool:
+    lower_url = url.lower()
+    if any(bad in lower_url for bad in IGNORED_URL_PATTERNS):
+        return False
     combined = f"{text} {url}".lower()
     return any(kw in combined for kw in TAX_KEYWORDS)
 
 
 def is_substantive_legal_document(text: str) -> bool:
     cleaned = text.strip()
-    if len(cleaned) < 450:
+    if len(cleaned) < 220:
         return False
     lower = cleaned.lower()
     if any(marker in lower for marker in SPA_SHELL_MARKERS):
         return False
+    if "tipo de cambio" in lower and ("compra" in lower or "venta" in lower or "sbs" in lower):
+        return True
+    if len(cleaned) < 420:
+        return False
     lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
     if not lines:
         return False
-    prose_lines = [ln for ln in lines if len(ln) >= 60]
-    if len(prose_lines) < 3:
+    prose_lines = [ln for ln in lines if len(ln) >= 50]
+    if len(prose_lines) < 2:
         return False
     if not any(marker in lower for marker in LEGAL_PROSE_MARKERS):
         return False
@@ -111,9 +137,17 @@ def discover_links_from_seeds(
     max_links: int = 8,
     timeout: int = 15,
     include_seeds: bool = False,
+    direct_urls: Iterable[str] = (),
 ) -> list[str]:
     discovered: list[str] = []
     seen: set[str] = set()
+
+    for direct in direct_urls:
+        if len(discovered) >= max_links:
+            return discovered[:max_links]
+        if direct not in seen:
+            seen.add(direct)
+            discovered.append(direct)
 
     for seed in seed_urls:
         if len(discovered) >= max_links:
@@ -132,10 +166,15 @@ def discover_links_from_seeds(
             continue
 
         soup = BeautifulSoup(resp.text, "lxml")
+        candidates: list[tuple[str, str]] = []
+        for frame in soup.find_all(["frame", "iframe"], src=True):
+            candidates.append((frame["src"].strip(), frame.get("name", "")))
         for anchor in soup.find_all("a", href=True):
+            candidates.append((anchor["href"].strip(), anchor.get_text(" ", strip=True)))
+
+        for href, label in candidates:
             if len(discovered) >= max_links:
                 break
-            href = anchor["href"].strip()
             if not href or href.startswith("#") or href.startswith("javascript:") or href.startswith("mailto:"):
                 continue
             full_url = urljoin(seed, href)
@@ -147,8 +186,7 @@ def discover_links_from_seeds(
             host = parsed.netloc.lower()
             if not any(domain in host for domain in allowed_domains):
                 continue
-            anchor_text = anchor.get_text(" ", strip=True)
-            if full_url not in seen and is_tax_relevant(anchor_text, full_url):
+            if full_url not in seen and is_tax_relevant(label, full_url):
                 seen.add(full_url)
                 discovered.append(full_url)
 
@@ -166,6 +204,7 @@ def fetch_url_as_artifact(
 
     content_type_header = resp.headers.get("Content-Type", "").lower()
     is_pdf = "application/pdf" in content_type_header or url.lower().endswith(".pdf")
+    is_plain = "text/plain" in content_type_header or url.lower().endswith(".txt")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     safe_name = urlparse(url).path.strip("/").replace("/", "_") or f"{source_name}_doc"
@@ -186,6 +225,33 @@ def fetch_url_as_artifact(
             source_name=source_name,
             url=url,
             content_type="pdf",
+            norm_number=detected.norm_number,
+            title=detected.title,
+            effective_from=detected.effective_from,
+            hierarchy_level=detected.hierarchy_level,
+            local_path=local_path,
+            raw_content=raw_text,
+        )
+
+    if is_plain:
+        raw_text = resp.text.strip()
+        if "tipocambio" in url.lower():
+            raw_text = (
+                "Tipo de Cambio Oficial SBS publicado por SUNAT (compra y venta diaria aplicable a IGV y Renta):\n"
+                + raw_text
+            )
+        local_path = output_dir / f"{safe_name}.txt"
+        local_path.write_text(raw_text, encoding="utf-8")
+        detected = classify_normative_metadata(
+            text=raw_text,
+            filename=f"{safe_name}.txt",
+            url=url,
+            fallback_source=source_name,
+        )
+        return ScrapedArtifact(
+            source_name=source_name,
+            url=url,
+            content_type="html",
             norm_number=detected.norm_number,
             title=detected.title,
             effective_from=detected.effective_from,

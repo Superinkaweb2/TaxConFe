@@ -1,5 +1,6 @@
 from datetime import date
 import hashlib
+from pathlib import Path
 from typing import Literal, Optional
 import uuid
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -10,6 +11,7 @@ from data_pipeline.extractors.pdf_extractor import PdfTextExtractor
 from data_pipeline.processing.hierarchical_chunker import HierarchicalChunker
 from data_pipeline.processing.metadata_classifier import classify_normative_metadata
 from data_pipeline.schemas import NormativeDocument, SourceHierarchyLevel, SourceNameLiteral
+from data_pipeline.scrapers.http_utils import fetch_url_as_artifact
 from data_pipeline.scrapers.sync_runner import (
     OfficialSyncReport,
     sync_official_sources_to_supabase,
@@ -54,6 +56,12 @@ class OfficialSyncRequest(BaseModel):
         ]
     )
     max_per_source: int = 4
+
+
+class ImportUrlRequest(BaseModel):
+    url: str
+    hierarchy_level: Optional[SourceHierarchyLevel] = None
+    norm_number: Optional[str] = None
 
 
 @router.get("", response_model=list[DocumentListItem])
@@ -209,4 +217,125 @@ async def upload_normative_document(
         effective_from=resolved_effective,
         chunks_indexed=len(chunks),
         auto_classified=auto_classified,
+    )
+
+
+@router.post("/import-url", response_model=DocumentUploadResponse)
+async def import_normative_from_url(payload: ImportUrlRequest) -> DocumentUploadResponse:
+    target_url = payload.url.strip()
+    if not target_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Ingresa una URL oficial válida que comience con https://")
+
+    try:
+        artifact = fetch_url_as_artifact(
+            source_name="sunat",
+            url=target_url,
+            output_dir=Path("data/raw/url_imports"),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"No se pudo leer la página o PDF: {exc}") from exc
+
+    raw_text = (artifact.raw_content or "").strip()
+    if len(raw_text) < 120:
+        raise HTTPException(
+            status_code=400,
+            detail="La página requiere JavaScript o no expone texto directo. Si puedes imprimirla a PDF desde el navegador, súbela arriba.",
+        )
+
+    detected = classify_normative_metadata(
+        text=f"{artifact.title}\n{raw_text}",
+        filename=target_url.split("/")[-1] or "norma.html",
+        url=target_url,
+        fallback_source="accountant_upload",
+    )
+    resolved_norm = (payload.norm_number or "").strip() or detected.norm_number
+    resolved_level = payload.hierarchy_level or detected.hierarchy_level
+    resolved_source = detected.source_name
+    resolved_title = artifact.title or detected.title
+    content_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+    doc_id = str(uuid.uuid4())
+    is_citable = resolved_level != SourceHierarchyLevel.SENAL_ESPECIALISTA_NO_CITABLE
+
+    document = NormativeDocument(
+        document_id=doc_id,
+        source_name=resolved_source,
+        source_url=target_url,
+        norm_number=resolved_norm,
+        title=resolved_title,
+        effective_from=detected.effective_from,
+        hierarchy_level=resolved_level,
+        is_citable=is_citable,
+        content_hash=content_hash,
+        raw_text=raw_text,
+    )
+    chunks = HierarchicalChunker().chunk(document)
+
+    try:
+        client = SupabaseRestClient()
+        existing = client.select(
+            "normative_documents",
+            params={"select": "id,norm_number,title,source_name,hierarchy_level,effective_from", "content_hash": f"eq.{content_hash}"},
+        )
+        if existing:
+            row = existing[0]
+            existing_chunks = client.select(
+                "normative_chunks",
+                params={"select": "id", "document_id": f"eq.{row['id']}"},
+            )
+            return DocumentUploadResponse(
+                document_id=row["id"],
+                norm_number=row["norm_number"],
+                title=row["title"],
+                source_name=row["source_name"],
+                hierarchy_level=SourceHierarchyLevel(row["hierarchy_level"]),
+                effective_from=row.get("effective_from"),
+                chunks_indexed=len(existing_chunks),
+                auto_classified=True,
+            )
+
+        client.insert(
+            "normative_documents",
+            {
+                "id": doc_id,
+                "source_name": resolved_source,
+                "source_url": target_url,
+                "norm_number": resolved_norm,
+                "title": resolved_title,
+                "effective_from": detected.effective_from.isoformat() if detected.effective_from else None,
+                "hierarchy_level": int(resolved_level),
+                "is_citable": is_citable,
+                "content_hash": content_hash,
+            },
+        )
+        if chunks:
+            client.insert(
+                "normative_chunks",
+                [
+                    {
+                        "id": chunk.chunk_id,
+                        "document_id": doc_id,
+                        "chunk_index": chunk.chunk_index,
+                        "article_ref": chunk.article_ref,
+                        "content": chunk.content,
+                        "hierarchy_level": int(chunk.hierarchy_level),
+                        "is_citable": chunk.is_citable,
+                        "effective_from": chunk.effective_from.isoformat() if chunk.effective_from else None,
+                    }
+                    for chunk in chunks
+                ],
+            )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Supabase error: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return DocumentUploadResponse(
+        document_id=doc_id,
+        norm_number=resolved_norm,
+        title=resolved_title,
+        source_name=resolved_source,
+        hierarchy_level=resolved_level,
+        effective_from=detected.effective_from,
+        chunks_indexed=len(chunks),
+        auto_classified=True,
     )

@@ -7,6 +7,11 @@ from data_pipeline.scrapers.http_utils import discover_links_from_seeds, fetch_u
 
 class TribunalFiscalMefScraper(BaseNormativeScraper):
     base_url = "https://www.mef.gob.pe/es/?option=com_content&view=category&id=665&Itemid=100145&lang=es"
+    direct_urls = [
+        "https://www.mef.gob.pe/contenidos/tributos/cv_dbl_imp/CNMF_CDI_Mexico_2022.pdf",
+        "https://www.mef.gob.pe/contenidos/tributos/cv_dbl_imp/CNMF_CDI_Suiza_2022.pdf",
+        "https://www.mef.gob.pe/contenidos/tributos/cv_dbl_imp/CNMF_CDI_Portugal_2022.pdf",
+    ]
     seed_urls = [
         "https://www.mef.gob.pe/es/?option=com_content&view=category&id=665&Itemid=100145&lang=es",
     ]
@@ -16,6 +21,7 @@ class TribunalFiscalMefScraper(BaseNormativeScraper):
             seed_urls=self.seed_urls,
             allowed_domains=("mef.gob.pe",),
             max_links=max_items,
+            direct_urls=self.direct_urls,
         )
 
     def fetch(self, url: str, output_dir: Path) -> ScrapedArtifact:
