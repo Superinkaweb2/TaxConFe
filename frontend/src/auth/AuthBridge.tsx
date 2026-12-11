@@ -49,6 +49,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     login: () => {
       void loginWithRedirect({
         authorizationParams: {
+          prompt: "login",
           ui_locales: "es"
         }
       });
@@ -56,6 +57,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     signup: () => {
       void loginWithRedirect({
         authorizationParams: {
+          prompt: "login",
           screen_hint: "signup",
           ui_locales: "es"
         }
