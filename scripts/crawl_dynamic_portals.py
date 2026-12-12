@@ -21,11 +21,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="crawl_dynamic_portals")
     parser.add_argument("--sources", nargs="*", default=None)
     parser.add_argument("--output-dir", type=Path, default=Path("data/raw/playwright"))
+    parser.add_argument("--max-depth", type=int, default=2)
+    parser.add_argument("--max-pages", type=int, default=12)
     parser.add_argument("--skip-supabase", action="store_true")
     args = parser.parse_args()
 
     crawler = PlaywrightDynamicCrawler()
-    artifacts = crawler.crawl_all_dynamic_portals(output_root=args.output_dir, sources=args.sources)
+    artifacts = crawler.crawl_all_dynamic_portals(
+        output_root=args.output_dir,
+        sources=args.sources,
+        max_depth=args.max_depth,
+        max_pages_per_source=args.max_pages,
+    )
     chunker = HierarchicalChunker()
     client = None if args.skip_supabase else SupabaseRestClient()
 

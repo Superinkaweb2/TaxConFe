@@ -120,3 +120,11 @@ export async function exportTrainingDataset(batchVersion: string): Promise<Expor
   }
   return response.json();
 }
+
+export async function fetchUserRole(email: string): Promise<{ email: string; role: "superadmin" | "ingesta" | "contador" }> {
+  const response = await fetch(`${API_BASE_URL}/users/role?email=${encodeURIComponent(email)}`);
+  if (!response.ok) {
+    return { email, role: "contador" };
+  }
+  return response.json();
+}

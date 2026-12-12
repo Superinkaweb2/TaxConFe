@@ -2578,7 +2578,11 @@ h4 {
     color: #ffffff;
   }
   .chat-workspace-with-history {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr !important;
+  }
+  .pane-resizer,
+  .pane-toggle-btn {
+    display: none;
   }
   .history-rail,
   .chat-column,
@@ -2637,4 +2641,56 @@ h4 {
   .tcf-section {
     padding: 56px 0;
   }
+}
+
+.chat-workspace-with-history.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.pane-resizer {
+  width: 6px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  transition: background 0.15s ease;
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+
+.pane-resizer:hover::after,
+.pane-resizer.active::after {
+  background: var(--accent);
+}
+
+.pane-toggle-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.pane-toggle-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
 }

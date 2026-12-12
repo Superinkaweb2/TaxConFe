@@ -1,5 +1,6 @@
 import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { fetchUserRole } from "../api/client";
 
 export type AppRole = "superadmin" | "ingesta" | "contador";
 
@@ -68,6 +69,33 @@ const AppAuthContext = createContext<AppAuthState | null>(null);
 
 function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
   const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout } = useAuth0();
+  const [dbRole, setDbRole] = useState<AppRole | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || !user?.email) {
+      setDbRole(null);
+      return;
+    }
+    void fetchUserRole(user.email)
+      .then((res) => {
+        if (active) {
+          setDbRole(res.role);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDbRole(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.email]);
+
+  const fallbackRole = user
+    ? resolveUserRole(user.email ?? "", user as Record<string, unknown>)
+    : "contador";
 
   const mappedUser: AppUser | null =
     isAuthenticated && user
@@ -76,7 +104,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
           name: user.name ?? user.email ?? "Contador",
           email: user.email ?? "",
           picture: user.picture,
-          role: resolveUserRole(user.email ?? "", user as Record<string, unknown>)
+          role: dbRole ?? fallbackRole
         }
       : null;
 

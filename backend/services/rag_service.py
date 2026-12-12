@@ -23,8 +23,8 @@ SPANISH_STOPWORDS = {
     "empresa", "tengo", "puede", "puedo", "debo", "debe", "hay", "si", "no",
 }
 
-MAX_TOP_K = 6
-MAX_CHARS_PER_CHUNK = 600
+MAX_TOP_K = 2
+MAX_CHARS_PER_CHUNK = 750
 MAX_NEW_TOKENS_CHAT = 220
 MAX_CACHE_ENTRIES = 128
 
@@ -32,7 +32,7 @@ MAX_CACHE_ENTRIES = 128
 class ConsultationRequest(BaseModel):
     question: str
     reference_date: Optional[date] = None
-    top_k: int = 4
+    top_k: int = 2
 
 
 class ConsultationResponse(BaseModel):
@@ -158,7 +158,7 @@ class RagConsultationService:
                 {
                     "query_embedding": format_pgvector_literal(query_vec),
                     "match_count": match_count,
-                    "min_similarity": 0.48,
+                    "min_similarity": 0.40,
                 },
             )
         except Exception:
@@ -174,15 +174,22 @@ class RagConsultationService:
         )
         docs_by_id = {str(row["id"]): row for row in doc_rows}
 
-        semantic_rows = self._semantic_search_rows(question, match_count=max(bounded_k * 3, 10))
-        rrf_scores: dict[str, float] = {}
-        chunks_by_id: dict[str, NormativeChunk] = {}
+        semantic_rows = self._semantic_search_rows(question, match_count=12)
+        query_terms = _tokenize_terms(question)
 
-        for rank_idx, row in enumerate(semantic_rows, start=1):
-            chunk = self._build_chunk(row, docs_by_id)
-            chunks_by_id[chunk.chunk_id] = chunk
-            sim = float(row.get("similarity") or 0.0)
-            rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (2.4 / (20 + rank_idx)) + (sim * 0.25)
+        if semantic_rows:
+            scored_semantic: list[tuple[float, NormativeChunk]] = []
+            for row in semantic_rows:
+                chunk = self._build_chunk(row, docs_by_id)
+                sim = float(row.get("similarity") or 0.0)
+                doc = docs_by_id.get(chunk.document_id, {})
+                combined = f"{doc.get('norm_number', '')} {doc.get('title', '')} {chunk.article_ref or ''} {chunk.content}"
+                term_hits = len(query_terms & _tokenize_terms(combined))
+                lexical_boost = min(term_hits, 6) * 0.04
+                hierarchy_boost = (5 - int(chunk.hierarchy_level)) * 0.02
+                scored_semantic.append((sim + lexical_boost + hierarchy_boost, chunk))
+            scored_semantic.sort(key=lambda item: (item[0], -int(item[1].hierarchy_level)), reverse=True)
+            return [chunk for _, chunk in scored_semantic[:bounded_k]]
 
         chunk_rows: list[dict] = []
         offset = 0
@@ -203,7 +210,6 @@ class RagConsultationService:
                 break
             offset += page_size
 
-        query_terms = _tokenize_terms(question)
         lexical_scored: list[tuple[float, int, NormativeChunk]] = []
         if query_terms and chunk_rows:
             min_overlap = 2 if len(query_terms) >= 3 else 1
@@ -225,20 +231,10 @@ class RagConsultationService:
                 chunk = self._build_chunk(row, docs_by_id)
                 lexical_scored.append((lex_score, overlap, chunk))
 
-        lexical_scored.sort(key=lambda item: (item[0], item[1], -int(item[2].hierarchy_level)), reverse=True)
-        for rank_idx, (_, _, chunk) in enumerate(lexical_scored[: max(bounded_k * 3, 12)], start=1):
-            chunks_by_id[chunk.chunk_id] = chunk
-            rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (2.0 / (20 + rank_idx))
-
-        if not rrf_scores:
+        if not lexical_scored:
             return []
-
-        ranked = sorted(
-            chunks_by_id.values(),
-            key=lambda ch: (rrf_scores.get(ch.chunk_id, 0.0) + (5 - int(ch.hierarchy_level)) * 0.008, -int(ch.hierarchy_level)),
-            reverse=True,
-        )
-        return ranked[:bounded_k]
+        lexical_scored.sort(key=lambda item: (item[0], item[1], -int(item[2].hierarchy_level)), reverse=True)
+        return [chunk for _, _, chunk in lexical_scored[:bounded_k]]
 
     def answer_question(self, request: ConsultationRequest) -> ConsultationResponse:
         retrieved = self._retrieve_ranked_chunks(request.question, request.top_k)

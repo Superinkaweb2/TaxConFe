@@ -57,6 +57,7 @@ function loadThreads(storageKey: string): ChatThread[] {
 
 export function ConsultationsPage() {
   const { user } = useAppAuth();
+  const canCurate = user?.role === "superadmin" || user?.role === "ingesta";
   const storageKey = `tax_con_fe_threads_${user?.id ?? "default"}`;
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads(storageKey));
@@ -64,7 +65,11 @@ export function ConsultationsPage() {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("chat");
   const [question, setQuestion] = useState("");
-  const [topK, setTopK] = useState(4);
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [evidenceOpen, setEvidenceOpen] = useState(true);
+  const [historyWidth, setHistoryWidth] = useState(230);
+  const [evidenceWidth, setEvidenceWidth] = useState(340);
+  const [resizingSide, setResizingSide] = useState<"history" | "evidence" | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -73,6 +78,35 @@ export function ConsultationsPage() {
   const [editBasis, setEditBasis] = useState("");
   const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!resizingSide) {
+      return;
+    }
+    function handleMouseMove(e: MouseEvent) {
+      if (!workspaceRef.current) {
+        return;
+      }
+      const rect = workspaceRef.current.getBoundingClientRect();
+      if (resizingSide === "history") {
+        const next = Math.min(360, Math.max(170, Math.round(e.clientX - rect.left)));
+        setHistoryWidth(next);
+      } else {
+        const next = Math.min(520, Math.max(240, Math.round(rect.right - e.clientX)));
+        setEvidenceWidth(next);
+      }
+    }
+    function handleMouseUp() {
+      setResizingSide(null);
+    }
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [resizingSide]);
 
   useEffect(() => {
     try {
@@ -171,7 +205,7 @@ export function ConsultationsPage() {
     try {
       const response: ConsultationResponseDto = await askTaxConsultation({
         question: trimmed,
-        top_k: topK
+        top_k: 2
       });
       const assistantId = `a-${Date.now()}`;
       const assistantMsg: ChatMessage = {
@@ -318,60 +352,102 @@ export function ConsultationsPage() {
         </button>
       </div>
 
-      <div className="chat-workspace-with-history">
-        <aside className={`history-rail ${mobilePane === "history" ? "mobile-show" : ""}`}>
-          <div className="history-header">
-            <strong>Historial</strong>
-            <button type="button" className="btn btn-primary btn-xs" onClick={handleNewThread}>
-              + Nueva
-            </button>
-          </div>
-          <div className="history-list">
-            {threads.map((thread) => (
-              <div
-                key={thread.id}
-                className={`history-item ${thread.id === activeThread.id ? "active" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="history-select"
-                  onClick={() => {
-                    setActiveThreadId(thread.id);
-                    setSelectedMessageId(null);
-                    setEditingMsgId(null);
-                    setMobilePane("chat");
-                  }}
-                >
-                  <span>{thread.title}</span>
-                  <small>{thread.messages.length} mensajes</small>
-                </button>
-                <button
-                  type="button"
-                  className="history-delete"
-                  title="Eliminar conversación"
-                  onClick={() => handleDeleteThread(thread.id)}
-                >
-                  ×
-                </button>
+      <div
+        ref={workspaceRef}
+        className={`chat-workspace-with-history ${resizingSide ? "is-resizing" : ""}`}
+        style={{
+          gridTemplateColumns: `${historyOpen ? `${historyWidth}px 6px ` : ""}minmax(0, 1fr)${evidenceOpen ? ` 6px ${evidenceWidth}px` : ""}`
+        }}
+      >
+        {historyOpen && (
+          <>
+            <aside className={`history-rail ${mobilePane === "history" ? "mobile-show" : ""}`}>
+              <div className="history-header">
+                <strong>Historial</strong>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button type="button" className="btn btn-primary btn-xs" onClick={handleNewThread}>
+                    + Nueva
+                  </button>
+                  <button
+                    type="button"
+                    className="pane-toggle-btn"
+                    title="Ocultar historial"
+                    onClick={() => setHistoryOpen(false)}
+                  >
+                    «
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
-        </aside>
+              <div className="history-list">
+                {threads.map((thread) => (
+                  <div
+                    key={thread.id}
+                    className={`history-item ${thread.id === activeThread.id ? "active" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="history-select"
+                      onClick={() => {
+                        setActiveThreadId(thread.id);
+                        setSelectedMessageId(null);
+                        setEditingMsgId(null);
+                        setMobilePane("chat");
+                      }}
+                    >
+                      <span>{thread.title}</span>
+                      <small>{thread.messages.length} mensajes</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="history-delete"
+                      title="Eliminar conversación"
+                      onClick={() => handleDeleteThread(thread.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </aside>
+            <div
+              className={`pane-resizer ${resizingSide === "history" ? "active" : ""}`}
+              onMouseDown={() => setResizingSide("history")}
+              title="Arrastra para ajustar ancho del historial"
+            />
+          </>
+        )}
 
         <section className={`chat-column ${mobilePane === "chat" ? "mobile-show" : ""}`}>
           <header className="chat-topbar">
-            <div>
-              <h2>Consultas Tributarias</h2>
-              <p>Orientador normativo Perú · Respaldo legal verificable · Sin citas inventadas</p>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {!historyOpen && (
+                <button
+                  type="button"
+                  className="pane-toggle-btn"
+                  title="Mostrar historial"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  »
+                </button>
+              )}
+              <div>
+                <h2>Consultas Tributarias</h2>
+                <p>Orientador normativo Perú · Respaldo legal verificable · Sin citas inventadas</p>
+              </div>
             </div>
-            <label className="topk-control">
-              <span>Fuentes</span>
-              <select value={topK} onChange={(e) => setTopK(Number(e.target.value))}>
-                <option value={3}>3 fuentes</option>
-                <option value={4}>4 fuentes</option>
-                <option value={6}>6 fuentes</option>
-              </select>
-            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span className="badge badge-emerald">Respaldo semántico · 2 fuentes</span>
+              {!evidenceOpen && (
+                <button
+                  type="button"
+                  className="pane-toggle-btn"
+                  title="Mostrar respaldo normativo"
+                  onClick={() => setEvidenceOpen(true)}
+                >
+                  «
+                </button>
+              )}
+            </div>
           </header>
 
           <div className="chat-scroll-area" ref={scrollRef}>
@@ -425,7 +501,7 @@ export function ConsultationsPage() {
                         <CopyIcon size={13} />
                         <span>{copiedId === msg.id ? "Copiado con base legal" : "Copiar con base legal"}</span>
                       </button>
-                      {msg.consultationId && !msg.reviewState && (
+                      {canCurate && msg.consultationId && !msg.reviewState && (
                         <>
                           <button
                             type="button"
@@ -535,40 +611,59 @@ export function ConsultationsPage() {
           </form>
         </section>
 
-        <aside className={`evidence-column ${mobilePane === "evidence" ? "mobile-show" : ""}`}>
-          <header className="evidence-header">
-            <h3>Respaldo Normativo</h3>
-            <p>
-              {activeAssistantMsg
-                ? `${activeAssistantMsg.chunks?.length ?? 0} extractos legales de la consulta seleccionada`
-                : "Extractos oficiales verificados (Niveles 1 a 4)"}
-            </p>
-          </header>
+        {evidenceOpen && (
+          <>
+            <div
+              className={`pane-resizer ${resizingSide === "evidence" ? "active" : ""}`}
+              onMouseDown={() => setResizingSide("evidence")}
+              title="Arrastra para ajustar ancho del respaldo normativo"
+            />
+            <aside className={`evidence-column ${mobilePane === "evidence" ? "mobile-show" : ""}`}>
+              <header className="evidence-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                <div>
+                  <h3>Respaldo Normativo</h3>
+                  <p>
+                    {activeAssistantMsg
+                      ? `${activeAssistantMsg.chunks?.length ?? 0} extractos semánticos de la consulta`
+                      : "Máximo 2 extractos verificados (Niveles 1 a 4)"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="pane-toggle-btn"
+                  title="Ocultar respaldo normativo"
+                  onClick={() => setEvidenceOpen(false)}
+                >
+                  »
+                </button>
+              </header>
 
-          <div className="evidence-scroll">
-            {!activeAssistantMsg ? (
-              <p className="chunk-body">
-                Realiza una consulta en el chat para visualizar en paralelo los artículos y normas que sustentan la respuesta.
-              </p>
-            ) : !activeAssistantMsg.chunks || activeAssistantMsg.chunks.length === 0 ? (
-              <div className="alert alert-warning">
-                No se encontraron normas citables para esta consulta. Carga la norma correspondiente en
-                Biblioteca Normativa o sincroniza los portales oficiales.
-              </div>
-            ) : (
-              activeAssistantMsg.chunks.map((chunk) => (
-                <article key={chunk.chunk_id ?? chunk.chunk_index} className="chunk-card">
-                  <div className="chunk-meta">
-                    <span className="badge badge-emerald">Nivel {chunk.hierarchy_level}</span>
-                    <strong>{chunk.norm_number}</strong>
-                    {chunk.article_ref && <span className="badge">{chunk.article_ref}</span>}
+              <div className="evidence-scroll">
+                {!activeAssistantMsg ? (
+                  <p className="chunk-body">
+                    Realiza una consulta en el chat para visualizar en paralelo los 2 artículos más relevantes que sustentan la respuesta.
+                  </p>
+                ) : !activeAssistantMsg.chunks || activeAssistantMsg.chunks.length === 0 ? (
+                  <div className="alert alert-warning">
+                    No se encontraron normas citables para esta consulta. Carga la norma correspondiente en
+                    Biblioteca Normativa o sincroniza los portales oficiales.
                   </div>
-                  <div className="chunk-body">{chunk.content}</div>
-                </article>
-              ))
-            )}
-          </div>
-        </aside>
+                ) : (
+                  activeAssistantMsg.chunks.map((chunk) => (
+                    <article key={chunk.chunk_id ?? chunk.chunk_index} className="chunk-card">
+                      <div className="chunk-meta">
+                        <span className="badge badge-emerald">Nivel {chunk.hierarchy_level}</span>
+                        <strong>{chunk.norm_number}</strong>
+                        {chunk.article_ref && <span className="badge">{chunk.article_ref}</span>}
+                      </div>
+                      <div className="chunk-body">{chunk.content}</div>
+                    </article>
+                  ))
+                )}
+              </div>
+            </aside>
+          </>
+        )}
       </div>
     </div>
   );
