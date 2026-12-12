@@ -9,8 +9,9 @@ import { LandingPage } from "./pages/LandingPage";
 import { UserManualPage } from "./pages/UserManualPage";
 
 export function App() {
-  const { isLoading, isAuthenticated } = useAppAuth();
+  const { isLoading, isAuthenticated, user } = useAppAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>("consultations");
+  const canManageIngestion = user?.role === "superadmin" || user?.role === "ingesta";
 
   if (isLoading) {
     return (
@@ -28,12 +29,17 @@ export function App() {
     return <LandingPage />;
   }
 
+  const resolvedTab: ActiveTab =
+    !canManageIngestion && (activeTab === "documents" || activeTab === "curation")
+      ? "consultations"
+      : activeTab;
+
   return (
-    <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
-      {activeTab === "documents" && <DocumentsPage />}
-      {activeTab === "consultations" && <ConsultationsPage />}
-      {activeTab === "curation" && <CurationPage />}
-      {activeTab === "manual" && <UserManualPage />}
+    <Layout activeTab={resolvedTab} onSelectTab={setActiveTab}>
+      {resolvedTab === "documents" && <DocumentsPage />}
+      {resolvedTab === "consultations" && <ConsultationsPage />}
+      {resolvedTab === "curation" && <CurationPage />}
+      {resolvedTab === "manual" && <UserManualPage />}
     </Layout>
   );
 }

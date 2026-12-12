@@ -62,6 +62,21 @@ class SupabaseRestClient:
             response.raise_for_status()
             return list(response.json())
 
+    def rpc(
+        self,
+        function_name: str,
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        with httpx.Client(timeout=20.0) as client:
+            response = client.post(
+                f"{self.base_url}/rpc/{function_name}",
+                headers=self.headers,
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+            return list(data) if isinstance(data, list) else []
+
     def health_check(self) -> bool:
         with httpx.Client(timeout=10.0) as client:
             response = client.get(

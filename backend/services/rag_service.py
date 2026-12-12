@@ -4,11 +4,13 @@ import os
 from pathlib import Path
 import re
 from typing import Optional, Protocol
+import unicodedata
 import uuid
 from pydantic import BaseModel, Field
 from ai_model_core.config import GenerationRequest, GenerationResult, QuantizationConfig
 from backend.core.config import get_settings
 from backend.db.supabase_client import SupabaseRestClient
+from backend.services.embedding_service import format_pgvector_literal, get_shared_embedder
 from data_pipeline.schemas import NormativeChunk, NormativeConflict, SourceHierarchyLevel
 
 
@@ -16,6 +18,9 @@ SPANISH_STOPWORDS = {
     "el", "la", "los", "las", "de", "del", "en", "y", "o", "a", "un", "una",
     "es", "son", "que", "cual", "como", "para", "por", "con", "se", "su",
     "al", "lo", "le", "sobre", "ante", "sin", "entre", "mas", "pero",
+    "mi", "mis", "tu", "sus", "dame", "dime", "quiero", "saber", "cuales",
+    "esta", "este", "estos", "estas", "ese", "esa", "exacta", "exacto",
+    "empresa", "tengo", "puede", "puedo", "debo", "debe", "hay", "si", "no",
 }
 
 MAX_TOP_K = 6
@@ -83,9 +88,19 @@ def get_shared_generator() -> TextGeneratorProtocol:
     return _SHARED_GENERATOR
 
 
+def _normalize_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
 def _tokenize_terms(text: str) -> set[str]:
-    tokens = re.findall(r"[a-z0-9]+", text.lower())
-    return {tok for tok in tokens if len(tok) > 1 and tok not in SPANISH_STOPWORDS}
+    normalized = _normalize_text(text)
+    tokens = re.findall(r"[a-z0-9]+", normalized)
+    return {
+        tok
+        for tok in tokens
+        if (len(tok) > 1 or tok.isdigit()) and tok not in SPANISH_STOPWORDS
+    }
 
 
 def _build_cache_key(question: str, chunk_ids: list[str], adapter_version: str) -> str:
@@ -113,58 +128,117 @@ class RagConsultationService:
             self._generator = get_shared_generator()
         return self._generator
 
+    def _build_chunk(self, row: dict, docs_by_id: dict[str, dict]) -> NormativeChunk:
+        doc = docs_by_id.get(row["document_id"], {})
+        hierarchy = int(row["hierarchy_level"])
+        return NormativeChunk(
+            chunk_id=str(row["id"]),
+            document_id=str(row["document_id"]),
+            chunk_index=int(row["chunk_index"]),
+            article_ref=row.get("article_ref"),
+            content=row["content"],
+            source_name=doc.get("source_name", "unknown"),
+            source_url=doc.get("source_url"),
+            norm_number=doc.get("norm_number", "SIN-NUMERO"),
+            effective_from=row.get("effective_from"),
+            effective_to=row.get("effective_to"),
+            hierarchy_level=SourceHierarchyLevel(hierarchy),
+            is_citable=bool(row["is_citable"]),
+        )
+
+    def _semantic_search_rows(self, question: str, match_count: int) -> list[dict]:
+        try:
+            embedder = get_shared_embedder()
+            query_vec = embedder.embed_query(question)
+            if not query_vec:
+                return []
+            client = self._get_client()
+            return client.rpc(
+                "match_normative_chunks",
+                {
+                    "query_embedding": format_pgvector_literal(query_vec),
+                    "match_count": match_count,
+                    "min_similarity": 0.48,
+                },
+            )
+        except Exception:
+            return []
+
     def _retrieve_ranked_chunks(self, question: str, top_k: int) -> list[NormativeChunk]:
         bounded_k = min(max(top_k, 1), MAX_TOP_K)
         client = self._get_client()
-        chunk_rows = client.select(
-            "normative_chunks",
-            params={
-                "select": "id,document_id,chunk_index,article_ref,content,hierarchy_level,is_citable,effective_from,effective_to",
-                "is_citable": "eq.true",
-                "hierarchy_level": "lte.4",
-                "limit": "200",
-            },
-        )
-        if not chunk_rows:
-            return []
 
         doc_rows = client.select(
             "normative_documents",
-            params={"select": "id,source_name,source_url,norm_number,title", "limit": "200"},
+            params={"select": "id,source_name,source_url,norm_number,title", "limit": "500"},
         )
-        docs_by_id = {row["id"]: row for row in doc_rows}
-        query_terms = _tokenize_terms(question)
+        docs_by_id = {str(row["id"]): row for row in doc_rows}
 
-        scored: list[tuple[float, NormativeChunk]] = []
-        for row in chunk_rows:
-            doc = docs_by_id.get(row["document_id"], {})
-            combined_text = f"{doc.get('norm_number', '')} {doc.get('title', '')} {row.get('article_ref') or ''} {row['content']}"
-            chunk_terms = _tokenize_terms(combined_text)
-            overlap = len(query_terms & chunk_terms)
-            hierarchy = int(row["hierarchy_level"])
-            hierarchy_bonus = (5 - hierarchy) * 0.15
-            score = float(overlap) + hierarchy_bonus
-            chunk = NormativeChunk(
-                chunk_id=row["id"],
-                document_id=row["document_id"],
-                chunk_index=int(row["chunk_index"]),
-                article_ref=row.get("article_ref"),
-                content=row["content"],
-                source_name=doc.get("source_name", "unknown"),
-                source_url=doc.get("source_url"),
-                norm_number=doc.get("norm_number", "SIN-NUMERO"),
-                effective_from=row.get("effective_from"),
-                effective_to=row.get("effective_to"),
-                hierarchy_level=SourceHierarchyLevel(hierarchy),
-                is_citable=bool(row["is_citable"]),
+        semantic_rows = self._semantic_search_rows(question, match_count=max(bounded_k * 3, 10))
+        rrf_scores: dict[str, float] = {}
+        chunks_by_id: dict[str, NormativeChunk] = {}
+
+        for rank_idx, row in enumerate(semantic_rows, start=1):
+            chunk = self._build_chunk(row, docs_by_id)
+            chunks_by_id[chunk.chunk_id] = chunk
+            sim = float(row.get("similarity") or 0.0)
+            rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (2.4 / (20 + rank_idx)) + (sim * 0.25)
+
+        chunk_rows: list[dict] = []
+        offset = 0
+        page_size = 1000
+        while offset < 4000:
+            page = client.select(
+                "normative_chunks",
+                params={
+                    "select": "id,document_id,chunk_index,article_ref,content,hierarchy_level,is_citable,effective_from,effective_to",
+                    "is_citable": "eq.true",
+                    "hierarchy_level": "lte.4",
+                    "limit": str(page_size),
+                    "offset": str(offset),
+                },
             )
-            scored.append((score, chunk))
+            chunk_rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
 
-        scored.sort(key=lambda item: (item[0], -int(item[1].hierarchy_level)), reverse=True)
-        filtered = [chunk for score, chunk in scored if score >= 1.0][:bounded_k]
-        if not filtered:
-            return [chunk for _, chunk in scored[: min(bounded_k, 3)]]
-        return filtered
+        query_terms = _tokenize_terms(question)
+        lexical_scored: list[tuple[float, int, NormativeChunk]] = []
+        if query_terms and chunk_rows:
+            min_overlap = 2 if len(query_terms) >= 3 else 1
+            for row in chunk_rows:
+                doc = docs_by_id.get(str(row["document_id"]), {})
+                header_text = f"{doc.get('norm_number', '')} {doc.get('title', '')} {row.get('article_ref') or ''}"
+                body_text = row["content"]
+                header_terms = _tokenize_terms(header_text)
+                body_terms = _tokenize_terms(body_text)
+                overlap_terms = query_terms & (header_terms | body_terms)
+                overlap = len(overlap_terms)
+                if overlap < min_overlap:
+                    continue
+                header_hits = len(query_terms & header_terms)
+                coverage = overlap / max(len(query_terms), 1)
+                hierarchy = int(row["hierarchy_level"])
+                hierarchy_bonus = (5 - hierarchy) * 0.12
+                lex_score = float(overlap) + (header_hits * 0.75) + (coverage * 2.0) + hierarchy_bonus
+                chunk = self._build_chunk(row, docs_by_id)
+                lexical_scored.append((lex_score, overlap, chunk))
+
+        lexical_scored.sort(key=lambda item: (item[0], item[1], -int(item[2].hierarchy_level)), reverse=True)
+        for rank_idx, (_, _, chunk) in enumerate(lexical_scored[: max(bounded_k * 3, 12)], start=1):
+            chunks_by_id[chunk.chunk_id] = chunk
+            rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + (2.0 / (20 + rank_idx))
+
+        if not rrf_scores:
+            return []
+
+        ranked = sorted(
+            chunks_by_id.values(),
+            key=lambda ch: (rrf_scores.get(ch.chunk_id, 0.0) + (5 - int(ch.hierarchy_level)) * 0.008, -int(ch.hierarchy_level)),
+            reverse=True,
+        )
+        return ranked[:bounded_k]
 
     def answer_question(self, request: ConsultationRequest) -> ConsultationResponse:
         retrieved = self._retrieve_ranked_chunks(request.question, request.top_k)

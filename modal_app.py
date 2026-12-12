@@ -53,6 +53,7 @@ cpu_image = (
         "openpyxl>=3.1.5",
         "python-dotenv>=1.0.1",
         "httpx>=0.28.0",
+        "fastembed>=0.4.2",
     )
     .env(
         {
@@ -60,6 +61,7 @@ cpu_image = (
             "MODAL_APP_NAME": APP_NAME,
             "DATA_DATASETS_DIR": f"{ARTIFACTS_MOUNT}/datasets",
             "CORS_ORIGINS": "*",
+            "ENABLE_VECTOR_EMBEDDINGS": "true",
         }
     )
     .add_local_dir("ai_model_core", remote_path="/root/ai_model_core")
@@ -192,6 +194,69 @@ def train_adapter(batch_version: str = "v0.2", epochs: int = 2) -> dict:
     metrics = QLoRATrainer().train(config)
     artifacts_volume.commit()
     return metrics.model_dump(mode="json")
+
+
+@app.function(
+    image=cpu_image,
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    secrets=env_secrets,
+    timeout=900,
+)
+def backfill_embeddings_remote(batch_size: int = 32, max_rows: int = 4000) -> dict:
+    if "/root" not in sys.path:
+        sys.path.insert(0, "/root")
+    os.chdir("/root")
+    from backend.db.supabase_client import SupabaseRestClient
+    from backend.services.embedding_service import EmbeddingService, format_pgvector_literal
+
+    client = SupabaseRestClient()
+    embedder = EmbeddingService()
+    doc_rows = client.select(
+        "normative_documents",
+        params={"select": "id,norm_number,title", "limit": "500"},
+    )
+    docs_by_id = {str(row["id"]): row for row in doc_rows}
+
+    total_updated = 0
+    total_failed = 0
+    offset = 0
+
+    while total_updated + total_failed < max_rows:
+        rows = client.select(
+            "normative_chunks",
+            params={
+                "select": "id,document_id,article_ref,content",
+                "embedding": "is.null",
+                "limit": str(batch_size),
+                "offset": str(offset),
+            },
+        )
+        if not rows:
+            break
+
+        passages = []
+        for row in rows:
+            doc = docs_by_id.get(str(row["document_id"]), {})
+            header = f"{doc.get('norm_number', '')} {doc.get('title', '')} {row.get('article_ref') or ''}".strip()
+            passages.append(f"{header}\n{row['content']}")
+
+        vectors = embedder.embed_passages(passages)
+        if not vectors:
+            raise RuntimeError(f"No se pudo inicializar fastembed: {embedder.last_error}")
+
+        for row, vec in zip(rows, vectors):
+            try:
+                client.update(
+                    "normative_chunks",
+                    match_params={"id": f"eq.{row['id']}"},
+                    payload={"embedding": format_pgvector_literal(vec)},
+                )
+                total_updated += 1
+            except Exception:
+                total_failed += 1
+                offset += 1
+
+    return {"updated": total_updated, "failed": total_failed}
 
 
 @app.function(

@@ -1,11 +1,14 @@
 import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
 
+export type AppRole = "superadmin" | "ingesta" | "contador";
+
 export interface AppUser {
   id: string;
   name: string;
   email: string;
   picture?: string;
+  role: AppRole;
 }
 
 export interface AppAuthState {
@@ -25,6 +28,42 @@ const AUTH0_CLIENT_ID = (import.meta.env.VITE_AUTH0_CLIENT_ID ?? "").trim();
 const AUTH0_AUDIENCE = (import.meta.env.VITE_AUTH0_AUDIENCE ?? "").trim();
 const IS_AUTH0_CONFIGURED = Boolean(AUTH0_DOMAIN && AUTH0_CLIENT_ID);
 
+function parseEmailList(raw: string | undefined): Set<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+const SUPERADMIN_EMAILS = parseEmailList(import.meta.env.VITE_SUPERADMIN_EMAILS);
+const INGESTION_EMAILS = parseEmailList(import.meta.env.VITE_INGESTION_EMAILS);
+
+function resolveUserRole(email: string, rawUser: Record<string, unknown>): AppRole {
+  const claimRoles = rawUser["https://taxconfe.pe/roles"] ?? rawUser["roles"];
+  if (Array.isArray(claimRoles)) {
+    const lowerRoles = claimRoles.map((r) => String(r).toLowerCase());
+    if (lowerRoles.includes("superadmin") || lowerRoles.includes("admin")) {
+      return "superadmin";
+    }
+    if (lowerRoles.includes("ingesta") || lowerRoles.includes("ingestion") || lowerRoles.includes("curador")) {
+      return "ingesta";
+    }
+  }
+  const normalized = email.trim().toLowerCase();
+  if (normalized && SUPERADMIN_EMAILS.has(normalized)) {
+    return "superadmin";
+  }
+  if (normalized && INGESTION_EMAILS.has(normalized)) {
+    return "ingesta";
+  }
+  if (SUPERADMIN_EMAILS.size === 0 && INGESTION_EMAILS.size === 0) {
+    return "superadmin";
+  }
+  return "contador";
+}
+
 const AppAuthContext = createContext<AppAuthState | null>(null);
 
 function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
@@ -36,7 +75,8 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
           id: user.sub ?? user.email ?? "usuario_auth0",
           name: user.name ?? user.email ?? "Contador",
           email: user.email ?? "",
-          picture: user.picture
+          picture: user.picture,
+          role: resolveUserRole(user.email ?? "", user as Record<string, unknown>)
         }
       : null;
 
@@ -93,7 +133,8 @@ function LocalPreviewBridge({ children }: { children: ReactNode }) {
       ? {
           id: "contador_demo",
           name: "Contador Especialista",
-          email: "modo.preview@taxconfe.pe"
+          email: "modo.preview@taxconfe.pe",
+          role: "superadmin"
         }
       : null,
     error: null,

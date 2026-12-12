@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sys
 import uuid
+from dotenv import load_dotenv
 import openpyxl
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -234,6 +235,7 @@ def ingest_into_supabase(
         pending_train_inserted += len(pending_batch[idx : idx + 30])
 
     return {
+        "supabase_url": client.base_url,
         "docs_inserted": docs_inserted,
         "chunks_inserted": chunks_inserted,
         "approved_train_inserted": approved_train_inserted,
@@ -242,6 +244,7 @@ def ingest_into_supabase(
 
 
 def main() -> None:
+    load_dotenv(ROOT_DIR / ".env", override=True)
     parser = argparse.ArgumentParser(prog="ingest_bateria_ff")
     parser.add_argument(
         "--excel",

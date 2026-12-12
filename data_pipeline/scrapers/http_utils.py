@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import urljoin, urlparse
@@ -88,6 +89,8 @@ LEGAL_PROSE_MARKERS = (
     "tribunal fiscal",
     "tipo de cambio",
     "superintendencia de banca",
+    "cronograma",
+    "vencimientos",
 )
 
 SPA_SHELL_MARKERS = (
@@ -193,6 +196,76 @@ def discover_links_from_seeds(
     return discovered[:max_links]
 
 
+MONTH_NAMES_ES = {
+    1: "enero",
+    2: "febrero",
+    3: "marzo",
+    4: "abril",
+    5: "mayo",
+    6: "junio",
+    7: "julio",
+    8: "agosto",
+    9: "setiembre",
+    10: "octubre",
+    11: "noviembre",
+    12: "diciembre",
+}
+
+
+def _previous_business_day(d: date) -> date:
+    prev = d - timedelta(days=1)
+    while prev.weekday() >= 5:
+        prev -= timedelta(days=1)
+    return prev
+
+
+def format_sunat_vencimientos_txt(raw: str) -> str:
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if len(lines) < 7:
+        return raw
+    header_parts = lines[0].split("|")
+    year = int(header_parts[1])
+    period_month = int(header_parts[2])
+    period_label = f"{MONTH_NAMES_ES.get(period_month, str(period_month))} {year}"
+    ruc_groups = [
+        "0",
+        "1",
+        "2 y 3 (dígitos 2 y 3)",
+        "4 y 5 (dígitos 4 y 5)",
+        "6 y 7 (dígitos 6 y 7)",
+        "8 y 9 (dígitos 8 y 9)",
+        "Buenos contribuyentes y UESP",
+    ]
+    oblig_lines: list[str] = []
+    atraso_lines: list[str] = []
+    for idx, row in enumerate(lines[1:8]):
+        parts = row.split("|")
+        day_num = int(parts[1])
+        month_num = int(parts[2])
+        decl_year = year + 1 if (period_month == 12 and month_num == 1) else year
+        decl_date = date(decl_year, month_num, day_num)
+        month_name = MONTH_NAMES_ES.get(month_num, str(month_num))
+        group = ruc_groups[idx] if idx < len(ruc_groups) else f"Grupo {idx}"
+        oblig_lines.append(
+            f"- Último dígito del RUC {group}: último día para presentar declaración (FV 621 / FV 617) = {day_num} de {month_name} de {decl_year}."
+        )
+        if idx < 6:
+            prev_day = _previous_business_day(decl_date)
+            prev_month = MONTH_NAMES_ES.get(prev_day.month, str(prev_day.month))
+            atraso_lines.append(
+                f"- Último dígito del RUC {group}: máximo atraso permitido de Registros Electrónicos (Compras y Ventas / SIRE) = {prev_day.day} de {prev_month} de {prev_day.year}."
+            )
+
+    return (
+        f"Cronograma Oficial de Vencimientos SUNAT — Periodo {period_label} (publicado en sunat.gob.pe)\n\n"
+        f"Cronograma de Obligaciones Mensuales (Declaración mensual de impuestos IGV y Renta FV 621 / FV 617):\n"
+        + "\n".join(oblig_lines)
+        + "\n\nCronograma de Atraso de Registros Electrónicos (Registro de Compras RCE y Registro de Ventas RVIE / SIRE):\n"
+        + "\n".join(atraso_lines)
+        + "\n\nFuente oficial: Portal SUNAT (https://www.sunat.gob.pe/a/txt/vencimientos.txt)."
+    )
+
+
 def fetch_url_as_artifact(
     source_name: OfficialScraperSource,
     url: str,
@@ -240,6 +313,8 @@ def fetch_url_as_artifact(
                 "Tipo de Cambio Oficial SBS publicado por SUNAT (compra y venta diaria aplicable a IGV y Renta):\n"
                 + raw_text
             )
+        elif "vencimientos" in url.lower():
+            raw_text = format_sunat_vencimientos_txt(raw_text)
         local_path = output_dir / f"{safe_name}.txt"
         local_path.write_text(raw_text, encoding="utf-8")
         detected = classify_normative_metadata(

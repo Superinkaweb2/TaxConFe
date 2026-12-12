@@ -22,8 +22,19 @@ def export_backup(output_path: Path, only_norms: bool) -> None:
     tables = TABLES_ORDER[:2] if only_norms else TABLES_ORDER
     snapshot: dict[str, list[dict]] = {}
     for table in tables:
-        rows = client.select(table, params={"select": "*", "limit": "5000"})
-        snapshot[table] = rows
+        all_rows: list[dict] = []
+        offset = 0
+        page_size = 1000
+        while True:
+            page = client.select(
+                table,
+                params={"select": "*", "limit": str(page_size), "offset": str(offset)},
+            )
+            all_rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+        snapshot[table] = all_rows
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")

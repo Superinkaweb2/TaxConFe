@@ -28,10 +28,17 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+const ROLE_LABELS = {
+  superadmin: "Superadmin",
+  ingesta: "Ingesta de Datos",
+  contador: "Contador"
+} as const;
+
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
   const { user, logout } = useAppAuth();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const canManageIngestion = user?.role === "superadmin" || user?.role === "ingesta";
 
   function selectAndClose(tab: ActiveTab) {
     onSelectTab(tab);
@@ -101,28 +108,32 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 <span className="nav-desc">FV 621, FV 617 y respaldo legal</span>
               </div>
             </button>
-            <button
-              type="button"
-              className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
-              onClick={() => selectAndClose("documents")}
-            >
-              <LibraryIcon size={18} className="nav-icon" />
-              <div className="nav-item-text">
-                <span>Biblioteca Normativa</span>
-                <span className="nav-desc">7 portales oficiales y carga PDF</span>
-              </div>
-            </button>
-            <button
-              type="button"
-              className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
-              onClick={() => selectAndClose("curation")}
-            >
-              <CheckShieldIcon size={18} className="nav-icon" />
-              <div className="nav-item-text">
-                <span>Revisión y Aprendizaje</span>
-                <span className="nav-desc">Validar y corregir criterios</span>
-              </div>
-            </button>
+            {canManageIngestion && (
+              <>
+                <button
+                  type="button"
+                  className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
+                  onClick={() => selectAndClose("documents")}
+                >
+                  <LibraryIcon size={18} className="nav-icon" />
+                  <div className="nav-item-text">
+                    <span>Biblioteca Normativa</span>
+                    <span className="nav-desc">7 portales oficiales y carga PDF</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
+                  onClick={() => selectAndClose("curation")}
+                >
+                  <CheckShieldIcon size={18} className="nav-icon" />
+                  <div className="nav-item-text">
+                    <span>Revisión y Aprendizaje</span>
+                    <span className="nav-desc">Validar y corregir criterios</span>
+                  </div>
+                </button>
+              </>
+            )}
           </nav>
 
           <p className="nav-section-label" style={{ marginTop: 20 }}>Ayuda</p>
@@ -155,7 +166,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               )}
               <div className="profile-meta">
                 <strong>{user.name}</strong>
-                <span>{user.email}</span>
+                <span>{ROLE_LABELS[user.role]} · {user.email}</span>
               </div>
               <button
                 type="button"
