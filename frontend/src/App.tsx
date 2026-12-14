@@ -11,7 +11,9 @@ import { UserManualPage } from "./pages/UserManualPage";
 export function App() {
   const { isLoading, isAuthenticated, user } = useAppAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>("consultations");
-  const canManageIngestion = user?.role === "superadmin" || user?.role === "ingesta";
+  const canManageLibrary = user?.role === "superadmin" || user?.role === "ingesta";
+  const canReviewCuration =
+    user?.role === "superadmin" || user?.role === "supervisor" || user?.role === "ingesta";
 
   if (isLoading) {
     return (
@@ -30,7 +32,8 @@ export function App() {
   }
 
   const resolvedTab: ActiveTab =
-    !canManageIngestion && (activeTab === "documents" || activeTab === "curation")
+    (activeTab === "documents" && !canManageLibrary) ||
+    (activeTab === "curation" && !canReviewCuration)
       ? "consultations"
       : activeTab;
 

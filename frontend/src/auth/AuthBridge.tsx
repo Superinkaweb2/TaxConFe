@@ -2,7 +2,7 @@ import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { fetchUserRole } from "../api/client";
 
-export type AppRole = "superadmin" | "ingesta" | "contador";
+export type AppRole = "superadmin" | "supervisor" | "ingesta" | "contador";
 
 export interface AppUser {
   id: string;
@@ -41,12 +41,35 @@ function parseEmailList(raw: string | undefined): Set<string> {
 const SUPERADMIN_EMAILS = parseEmailList(import.meta.env.VITE_SUPERADMIN_EMAILS);
 const INGESTION_EMAILS = parseEmailList(import.meta.env.VITE_INGESTION_EMAILS);
 
+function translateAuthError(rawMessage: string | undefined): string | null {
+  if (!rawMessage) {
+    return null;
+  }
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes("invalid state")) {
+    return "Tu sesión de inicio expiró o se abrió desde otra pestaña. Haz clic nuevamente en Iniciar sesión.";
+  }
+  if (lower.includes("access_denied") || lower.includes("cancelled") || lower.includes("canceled")) {
+    return "Inicio de sesión cancelado. Puedes intentarlo de nuevo cuando gustes.";
+  }
+  if (lower.includes("login_required") || lower.includes("consent_required")) {
+    return "Necesitas volver a iniciar sesión para continuar.";
+  }
+  if (lower.includes("network") || lower.includes("failed to fetch")) {
+    return "No pudimos conectar con el servicio de acceso. Revisa tu conexión e inténtalo nuevamente.";
+  }
+  return "No se pudo completar el acceso en este momento. Intenta iniciar sesión nuevamente.";
+}
+
 function resolveUserRole(email: string, rawUser: Record<string, unknown>): AppRole {
   const claimRoles = rawUser["https://taxconfe.pe/roles"] ?? rawUser["roles"];
   if (Array.isArray(claimRoles)) {
     const lowerRoles = claimRoles.map((r) => String(r).toLowerCase());
     if (lowerRoles.includes("superadmin") || lowerRoles.includes("admin")) {
       return "superadmin";
+    }
+    if (lowerRoles.includes("supervisor")) {
+      return "supervisor";
     }
     if (lowerRoles.includes("ingesta") || lowerRoles.includes("ingestion") || lowerRoles.includes("curador")) {
       return "ingesta";
@@ -58,9 +81,6 @@ function resolveUserRole(email: string, rawUser: Record<string, unknown>): AppRo
   }
   if (normalized && INGESTION_EMAILS.has(normalized)) {
     return "ingesta";
-  }
-  if (SUPERADMIN_EMAILS.size === 0 && INGESTION_EMAILS.size === 0) {
-    return "superadmin";
   }
   return "contador";
 }
@@ -93,6 +113,12 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     };
   }, [isAuthenticated, user?.email]);
 
+  useEffect(() => {
+    if (error && error.message.toLowerCase().includes("invalid state")) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, [error]);
+
   const fallbackRole = user
     ? resolveUserRole(user.email ?? "", user as Record<string, unknown>)
     : "contador";
@@ -113,7 +139,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     isLoading,
     isAuthenticated,
     user: mappedUser,
-    error: error?.message ?? null,
+    error: translateAuthError(error?.message),
     login: () => {
       void loginWithRedirect({
         authorizationParams: {

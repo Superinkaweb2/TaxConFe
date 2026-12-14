@@ -6,7 +6,6 @@ CREATE TABLE IF NOT EXISTS app_users_roles (
 );
 
 INSERT INTO app_users_roles (email, role, display_name) VALUES
-    ('andyjossu@gmail.com', 'superadmin', 'Andrés Caiza (Superadmin)'),
     ('superadmin@taxconfe.pe', 'superadmin', 'Superadmin Tax Con Fe'),
     ('ingesta1@taxconfe.pe', 'ingesta', 'Admin Ingesta 1'),
     ('ingesta2@taxconfe.pe', 'ingesta', 'Admin Ingesta 2'),

@@ -5,7 +5,7 @@ from backend.db.supabase_client import SupabaseRestClient
 
 router = APIRouter(prefix="/users", tags=["users"])
 
-RoleLiteral = Literal["superadmin", "ingesta", "contador"]
+RoleLiteral = Literal["superadmin", "supervisor", "ingesta", "contador"]
 
 
 class UserRoleResponse(BaseModel):

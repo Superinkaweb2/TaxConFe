@@ -74,6 +74,7 @@ export interface CurationRecordDto {
   model_response: string;
   curated_response: string | null;
   verified_legal_basis: string[];
+  reviewer_user_id?: string | null;
 }
 
 export interface CurationSubmissionDto {
@@ -82,6 +83,7 @@ export interface CurationSubmissionDto {
   curated_response?: string;
   verified_legal_basis: string[];
   reviewer_user_id: string;
+  reviewer_role?: "superadmin" | "supervisor" | "ingesta" | "contador";
 }
 
 export interface ExportDatasetResponseDto {

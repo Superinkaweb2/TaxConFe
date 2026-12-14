@@ -30,6 +30,7 @@ function getInitials(name: string): string {
 
 const ROLE_LABELS = {
   superadmin: "Superadmin",
+  supervisor: "Supervisor",
   ingesta: "Ingesta de Datos",
   contador: "Contador"
 } as const;
@@ -38,7 +39,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
   const { user, logout } = useAppAuth();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const canManageIngestion = user?.role === "superadmin" || user?.role === "ingesta";
+  const canManageLibrary = user?.role === "superadmin" || user?.role === "ingesta";
+  const canReviewCuration =
+    user?.role === "superadmin" || user?.role === "supervisor" || user?.role === "ingesta";
 
   function selectAndClose(tab: ActiveTab) {
     onSelectTab(tab);
@@ -108,31 +111,35 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 <span className="nav-desc">FV 621, FV 617 y respaldo legal</span>
               </div>
             </button>
-            {canManageIngestion && (
-              <>
-                <button
-                  type="button"
-                  className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
-                  onClick={() => selectAndClose("documents")}
-                >
-                  <LibraryIcon size={18} className="nav-icon" />
-                  <div className="nav-item-text">
-                    <span>Biblioteca Normativa</span>
-                    <span className="nav-desc">7 portales oficiales y carga PDF</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
-                  onClick={() => selectAndClose("curation")}
-                >
-                  <CheckShieldIcon size={18} className="nav-icon" />
-                  <div className="nav-item-text">
-                    <span>Revisión y Aprendizaje</span>
-                    <span className="nav-desc">Validar y corregir criterios</span>
-                  </div>
-                </button>
-              </>
+            {canManageLibrary && (
+              <button
+                type="button"
+                className={`nav-item ${activeTab === "documents" ? "active" : ""}`}
+                onClick={() => selectAndClose("documents")}
+              >
+                <LibraryIcon size={18} className="nav-icon" />
+                <div className="nav-item-text">
+                  <span>Biblioteca Normativa</span>
+                  <span className="nav-desc">7 portales oficiales y carga PDF</span>
+                </div>
+              </button>
+            )}
+            {canReviewCuration && (
+              <button
+                type="button"
+                className={`nav-item ${activeTab === "curation" ? "active" : ""}`}
+                onClick={() => selectAndClose("curation")}
+              >
+                <CheckShieldIcon size={18} className="nav-icon" />
+                <div className="nav-item-text">
+                  <span>Revisión y Aprendizaje</span>
+                  <span className="nav-desc">
+                    {user?.role === "supervisor"
+                      ? "Aprobación definitiva de entrenamiento"
+                      : "Validar y corregir criterios"}
+                  </span>
+                </div>
+              </button>
             )}
           </nav>
 

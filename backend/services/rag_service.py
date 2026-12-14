@@ -88,6 +88,32 @@ def get_shared_generator() -> TextGeneratorProtocol:
     return _SHARED_GENERATOR
 
 
+SCHEDULE_TRIGGER_TERMS = {
+    "cronograma", "vencimiento", "vencimientos", "digito", "ruc", "atraso",
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "setiembre", "septiembre", "octubre", "noviembre", "diciembre",
+}
+
+FX_TRIGGER_TERMS = {"cambio", "dolar", "dolares", "sbs", "ponderado"}
+
+UUID_PATTERN = re.compile(r"[\[\(]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\]\)]?", re.I)
+SHORT_UUID_PATTERN = re.compile(r"\[[0-9a-f]{6,8}-[0-9a-f]{4}-[0-9a-f-]{2,}\b\]?", re.I)
+
+
+def _clean_model_answer(text: str) -> str:
+    cleaned = text.strip()
+    cleaned = re.sub(r"(?im)^\s*base legal citada\s*:.*$", "", cleaned)
+    cleaned = re.sub(r"(?im)^\s*fuente\s*:.*$", "", cleaned)
+    cleaned = re.sub(r"(?is)^de acuerdo con [^:]{3,80}:\s*caso\s*\([^)]+\)\s*:[^?\n]+\?\s*", "", cleaned)
+    cleaned = re.sub(r"(?im)^\s*caso\s*\([^)]+\)\s*:[^?\n]+\?\s*", "", cleaned)
+    cleaned = re.sub(r"(?im)^\s*criterio oficial\s*:\s*", "", cleaned)
+    cleaned = UUID_PATTERN.sub("", cleaned)
+    cleaned = SHORT_UUID_PATTERN.sub("", cleaned)
+    cleaned = re.sub(r"\(\s*\)", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
 def _normalize_text(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text.lower())
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
@@ -164,6 +190,58 @@ class RagConsultationService:
         except Exception:
             return []
 
+    def _fetch_targeted_portal_chunks(
+        self,
+        query_terms: set[str],
+        docs_by_id: dict[str, dict],
+    ) -> list[NormativeChunk]:
+        is_schedule = bool(query_terms & SCHEDULE_TRIGGER_TERMS) and (
+            "ruc" in query_terms or "digito" in query_terms or "cronograma" in query_terms or "vencimiento" in query_terms or "declarar" in query_terms
+        )
+        is_fx = bool(query_terms & FX_TRIGGER_TERMS) and ("cambio" in query_terms or "sbs" in query_terms)
+        if not is_schedule and not is_fx:
+            return []
+
+        target_doc_ids: list[str] = []
+        for doc_id, doc in docs_by_id.items():
+            haystack = _normalize_text(f"{doc.get('norm_number', '')} {doc.get('title', '')} {doc.get('source_url', '')}")
+            if is_schedule and any(k in haystack for k in ("vencimiento", "cronograma", "cobligacionmensual", "catrasoregistros")):
+                target_doc_ids.append(doc_id)
+            elif is_fx and any(k in haystack for k in ("tipocambio", "tipo de cambio", "sbs")):
+                target_doc_ids.append(doc_id)
+
+        if not target_doc_ids:
+            return []
+
+        client = self._get_client()
+        in_list = ",".join(target_doc_ids[:20])
+        try:
+            rows = client.select(
+                "normative_chunks",
+                params={
+                    "select": "id,document_id,chunk_index,article_ref,content,hierarchy_level,is_citable,effective_from,effective_to",
+                    "document_id": f"in.({in_list})",
+                    "is_citable": "eq.true",
+                    "limit": "40",
+                },
+            )
+        except Exception:
+            return []
+
+        scored: list[tuple[float, NormativeChunk]] = []
+        for row in rows:
+            chunk = self._build_chunk(row, docs_by_id)
+            norm_body = _normalize_text(chunk.content)
+            hits = len(query_terms & _tokenize_terms(norm_body))
+            month_bonus = 2.0 if any(m in norm_body for m in ("noviembre", "nov-2026", "diciembre", "dic")) and (
+                "noviembre" in query_terms or "diciembre" in query_terms
+            ) else 0.0
+            digit_bonus = 1.5 if any(d in query_terms and d in norm_body for d in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")) else 0.0
+            scored.append((float(hits) + month_bonus + digit_bonus, chunk))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [chunk for _, chunk in scored[:2]]
+
     def _retrieve_ranked_chunks(self, question: str, top_k: int) -> list[NormativeChunk]:
         bounded_k = min(max(top_k, 1), MAX_TOP_K)
         client = self._get_client()
@@ -173,9 +251,13 @@ class RagConsultationService:
             params={"select": "id,source_name,source_url,norm_number,title", "limit": "500"},
         )
         docs_by_id = {str(row["id"]): row for row in doc_rows}
+        query_terms = _tokenize_terms(question)
+
+        targeted_chunks = self._fetch_targeted_portal_chunks(query_terms, docs_by_id)
+        if targeted_chunks:
+            return targeted_chunks[:bounded_k]
 
         semantic_rows = self._semantic_search_rows(question, match_count=12)
-        query_terms = _tokenize_terms(question)
 
         if semantic_rows:
             scored_semantic: list[tuple[float, NormativeChunk]] = []
@@ -246,14 +328,14 @@ class RagConsultationService:
                 "Insuficiencia de evidencia normativa: no existen documentos citables (niveles 1 a 4) "
                 "registrados en la biblioteca normativa para sustentar esta consulta. Sube primero la norma correspondiente."
             )
-            self._save_pending_curation(
+            saved_id = self._save_pending_curation(
                 consultation_id=consultation_id,
                 question=request.question,
                 chunk_ids=[],
                 model_response=answer_text,
             )
             return ConsultationResponse(
-                consultation_id=consultation_id,
+                consultation_id=saved_id,
                 answer=answer_text,
                 adapter_version=settings.active_adapter_version,
                 retrieved_chunks=[],
@@ -263,10 +345,10 @@ class RagConsultationService:
 
         context_strings = [
             (
-                f"[CHUNK:{chunk.chunk_id}] N{int(chunk.hierarchy_level)} | "
+                f"[Fuente {idx}] N{int(chunk.hierarchy_level)} | "
                 f"{chunk.norm_number} ({chunk.article_ref or 'gral'}): {chunk.content[:MAX_CHARS_PER_CHUNK]}"
             )
-            for chunk in retrieved
+            for idx, chunk in enumerate(retrieved, start=1)
         ]
 
         chunk_ids = [chunk.chunk_id for chunk in retrieved if chunk.chunk_id]
@@ -289,16 +371,18 @@ class RagConsultationService:
                 _RESPONSE_CACHE.clear()
             _RESPONSE_CACHE[cache_key] = gen_result
 
-        self._save_pending_curation(
+        cleaned_answer = _clean_model_answer(gen_result.text) or gen_result.text
+
+        saved_id = self._save_pending_curation(
             consultation_id=consultation_id,
             question=request.question,
             chunk_ids=chunk_ids,
-            model_response=gen_result.text,
+            model_response=cleaned_answer,
         )
 
         return ConsultationResponse(
-            consultation_id=consultation_id,
-            answer=gen_result.text,
+            consultation_id=saved_id,
+            answer=cleaned_answer,
             adapter_version=gen_result.adapter_version,
             retrieved_chunks=retrieved,
             conflicts=[],
@@ -311,8 +395,30 @@ class RagConsultationService:
         question: str,
         chunk_ids: list[str],
         model_response: str,
-    ) -> None:
+    ) -> str:
         client = self._get_client()
+        normalized_q = re.sub(r"\s+", " ", _normalize_text(question)).strip()
+        try:
+            existing_rows = client.select(
+                "dataset_entrenamiento",
+                params={"select": "id,question", "status": "eq.pending", "limit": "100"},
+            )
+            for row in existing_rows:
+                row_q = re.sub(r"\s+", " ", _normalize_text(str(row.get("question") or ""))).strip()
+                if row_q == normalized_q:
+                    existing_id = str(row["id"])
+                    client.update(
+                        "dataset_entrenamiento",
+                        match_params={"id": f"eq.{existing_id}"},
+                        payload={
+                            "retrieved_chunk_ids": chunk_ids,
+                            "model_response": model_response,
+                        },
+                    )
+                    return existing_id
+        except Exception:
+            pass
+
         client.insert(
             "dataset_entrenamiento",
             {
@@ -323,3 +429,4 @@ class RagConsultationService:
                 "status": "pending",
             },
         )
+        return consultation_id

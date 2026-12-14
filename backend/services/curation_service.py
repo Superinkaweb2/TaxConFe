@@ -13,6 +13,7 @@ class CurationSubmission(BaseModel):
     curated_response: Optional[str] = None
     verified_legal_basis: list[str] = Field(default_factory=list)
     reviewer_user_id: str
+    reviewer_role: Literal["superadmin", "supervisor", "ingesta", "contador"] = "ingesta"
 
 
 class CurationRecordResponse(BaseModel):
@@ -22,6 +23,7 @@ class CurationRecordResponse(BaseModel):
     model_response: str
     curated_response: Optional[str] = None
     verified_legal_basis: list[str] = Field(default_factory=list)
+    reviewer_user_id: Optional[str] = None
 
 
 class CurationService:
@@ -41,6 +43,7 @@ class CurationService:
             model_response=row["model_response"],
             curated_response=row.get("curated_response"),
             verified_legal_basis=list(row.get("verified_legal_basis") or []),
+            reviewer_user_id=row.get("reviewer_user_id"),
         )
 
     def submit_feedback(self, submission: CurationSubmission) -> CurationRecordResponse:
@@ -52,11 +55,19 @@ class CurationService:
         if not existing:
             raise ValueError(f"Consultation record not found: {submission.consultation_id}")
 
-        target_status = "rejected" if submission.action == "reject" else "approved"
+        row = existing[0]
+        if submission.action == "reject":
+            target_status = "rejected"
+        elif submission.reviewer_role in ("supervisor", "superadmin"):
+            target_status = "approved"
+        else:
+            target_status = "pending_supervisor"
+
+        base_answer = row.get("curated_response") or row["model_response"]
         curated_text = (
-            submission.curated_response
-            if submission.action == "edit" and submission.curated_response
-            else existing[0]["model_response"]
+            submission.curated_response.strip()
+            if submission.action == "edit" and submission.curated_response and submission.curated_response.strip()
+            else base_answer
         )
         updated_rows = client.update(
             "dataset_entrenamiento",
@@ -79,6 +90,14 @@ class CurationService:
         )
         return [self._to_response(row) for row in rows]
 
+    def list_pending_supervisor(self) -> list[CurationRecordResponse]:
+        client = self._get_client()
+        rows = client.select(
+            "dataset_entrenamiento",
+            params={"select": "*", "status": "eq.pending_supervisor", "order": "updated_at.desc", "limit": "50"},
+        )
+        return [self._to_response(row) for row in rows]
+
     def export_approved_jsonl(self, batch_version: str) -> str:
         client = self._get_client()
         approved_rows = client.select(
@@ -93,13 +112,13 @@ class CurationService:
         lines: list[str] = []
         for row in approved_rows:
             legal_refs = row.get("verified_legal_basis") or []
-            context_text = " | ".join(legal_refs) if legal_refs else "Normativa tributaria verificada por contador."
+            context_text = " | ".join(legal_refs) if legal_refs else "Normativa tributaria verificada por supervisor."
             sample = {
                 "instruction": row["question"],
                 "context": context_text,
                 "response": row.get("curated_response") or row["model_response"],
                 "legal_citations": legal_refs,
-                "source_origin": "hitl_curated",
+                "source_origin": "supervisor_approved",
             }
             lines.append(json.dumps(sample, ensure_ascii=False))
             client.update(

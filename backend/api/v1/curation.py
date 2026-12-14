@@ -19,6 +19,16 @@ async def list_pending_curations() -> list[CurationRecordResponse]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@router.get("/supervisor-queue", response_model=list[CurationRecordResponse])
+async def list_supervisor_queue() -> list[CurationRecordResponse]:
+    try:
+        return CurationService().list_pending_supervisor()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Supabase error: {exc.response.text}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @router.post("/feedback", response_model=CurationRecordResponse)
 async def submit_curation_feedback(payload: CurationSubmission) -> CurationRecordResponse:
     try:

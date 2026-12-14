@@ -99,6 +99,14 @@ export async function fetchPendingCurations(): Promise<CurationRecordDto[]> {
   return response.json();
 }
 
+export async function fetchSupervisorQueue(): Promise<CurationRecordDto[]> {
+  const response = await fetch(`${API_BASE_URL}/curation/supervisor-queue`);
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return response.json();
+}
+
 export async function submitCurationFeedback(payload: CurationSubmissionDto): Promise<CurationRecordDto> {
   const response = await fetch(`${API_BASE_URL}/curation/feedback`, {
     method: "POST",
@@ -121,7 +129,9 @@ export async function exportTrainingDataset(batchVersion: string): Promise<Expor
   return response.json();
 }
 
-export async function fetchUserRole(email: string): Promise<{ email: string; role: "superadmin" | "ingesta" | "contador" }> {
+export async function fetchUserRole(
+  email: string
+): Promise<{ email: string; role: "superadmin" | "supervisor" | "ingesta" | "contador" }> {
   const response = await fetch(`${API_BASE_URL}/users/role?email=${encodeURIComponent(email)}`);
   if (!response.ok) {
     return { email, role: "contador" };

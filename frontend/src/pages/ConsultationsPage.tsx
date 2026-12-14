@@ -57,7 +57,9 @@ function loadThreads(storageKey: string): ChatThread[] {
 
 export function ConsultationsPage() {
   const { user } = useAppAuth();
-  const canCurate = user?.role === "superadmin" || user?.role === "ingesta";
+  const canCurate =
+    user?.role === "superadmin" || user?.role === "supervisor" || user?.role === "ingesta";
+  const isFinalApprover = user?.role === "superadmin" || user?.role === "supervisor";
   const storageKey = `tax_con_fe_threads_${user?.id ?? "default"}`;
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads(storageKey));
@@ -265,7 +267,8 @@ export function ConsultationsPage() {
         consultation_id: msg.consultationId,
         action: "approve",
         verified_legal_basis: legalBasis,
-        reviewer_user_id: user?.email || user?.name || "contador_revisor"
+        reviewer_user_id: user?.email || user?.name || "contador_revisor",
+        reviewer_role: user?.role ?? "ingesta"
       });
       markMessageReviewed(msg.id, "approved");
     } catch (err) {
@@ -298,7 +301,8 @@ export function ConsultationsPage() {
         action: "edit",
         curated_response: editDraft.trim(),
         verified_legal_basis: legalBasis,
-        reviewer_user_id: user?.email || user?.name || "contador_revisor"
+        reviewer_user_id: user?.email || user?.name || "contador_revisor",
+        reviewer_role: user?.role ?? "ingesta"
       });
       markMessageReviewed(msg.id, "edited", editDraft.trim());
       setEditingMsgId(null);
@@ -486,8 +490,16 @@ export function ConsultationsPage() {
                     <span>{msg.role === "user" ? user?.name || "Contador" : "Tax Con Fe · Asistente Tributario"}</span>
                     {msg.adapterVersion && <span className="badge badge-emerald">Versión {msg.adapterVersion}</span>}
                     {msg.insufficientEvidence && <span className="badge badge-amber">Evidencia insuficiente</span>}
-                    {msg.reviewState === "approved" && <span className="badge badge-emerald">Aprobada</span>}
-                    {msg.reviewState === "edited" && <span className="badge badge-emerald">Corregida</span>}
+                    {msg.reviewState === "approved" && (
+                      <span className="badge badge-emerald">
+                        {isFinalApprover ? "Aprobada para entrenamiento" : "Enviada a Supervisor"}
+                      </span>
+                    )}
+                    {msg.reviewState === "edited" && (
+                      <span className="badge badge-emerald">
+                        {isFinalApprover ? "Corregida y aprobada" : "Corregida · Enviada a Supervisor"}
+                      </span>
+                    )}
                   </div>
                   <div className="msg-bubble">{msg.text}</div>
 
@@ -509,7 +521,7 @@ export function ConsultationsPage() {
                             disabled={savingReviewId === msg.id}
                             onClick={() => void handleQuickApprove(msg)}
                           >
-                            Aprobar
+                            {isFinalApprover ? "Aprobar" : "Enviar a Supervisor"}
                           </button>
                           <button
                             type="button"
