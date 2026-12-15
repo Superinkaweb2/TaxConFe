@@ -104,11 +104,14 @@ def _clean_model_answer(text: str) -> str:
     cleaned = text.strip()
     cleaned = re.sub(r"(?im)^\s*base legal citada\s*:.*$", "", cleaned)
     cleaned = re.sub(r"(?im)^\s*fuente\s*:.*$", "", cleaned)
+    cleaned = re.sub(r"(?is)^de acuerdo con [^:]{3,120},?\s*se establece lo siguiente\s*:\s*", "", cleaned)
     cleaned = re.sub(r"(?is)^de acuerdo con [^:]{3,80}:\s*caso\s*\([^)]+\)\s*:[^?\n]+\?\s*", "", cleaned)
     cleaned = re.sub(r"(?im)^\s*caso\s*\([^)]+\)\s*:[^?\n]+\?\s*", "", cleaned)
     cleaned = re.sub(r"(?im)^\s*criterio oficial\s*:\s*", "", cleaned)
     cleaned = UUID_PATTERN.sub("", cleaned)
     cleaned = SHORT_UUID_PATTERN.sub("", cleaned)
+    cleaned = re.sub(r"\s*\[(?:Fuente\s*\d+|F\d+|FV\s*\d+)\]\s*$", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"^\[\d+\]\s*N\d+\s*\|\s*", "", cleaned, flags=re.I)
     cleaned = re.sub(r"\(\s*\)", "", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
@@ -346,7 +349,9 @@ class RagConsultationService:
         context_strings = [
             (
                 f"[Fuente {idx}] N{int(chunk.hierarchy_level)} | "
-                f"{chunk.norm_number} ({chunk.article_ref or 'gral'}): {chunk.content[:MAX_CHARS_PER_CHUNK]}"
+                f"{chunk.norm_number} ({chunk.article_ref or 'gral'})"
+                f"{f' | URL: {chunk.source_url}' if chunk.source_url else ''}: "
+                f"{chunk.content[:MAX_CHARS_PER_CHUNK]}"
             )
             for idx, chunk in enumerate(retrieved, start=1)
         ]
