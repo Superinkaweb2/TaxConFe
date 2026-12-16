@@ -28,6 +28,7 @@ const OFFICIAL_SOURCES = [
 
 export function DocumentsPage() {
   const [documents, setDocuments] = useState<DocumentListItemDto[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -42,11 +43,14 @@ export function DocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function loadDocuments() {
+    setLoadingDocs(true);
     try {
       const items = await fetchNormativeDocuments();
       setDocuments(items);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudieron cargar las normas registradas.");
+    } finally {
+      setLoadingDocs(false);
     }
   }
 
@@ -285,8 +289,22 @@ export function DocumentsPage() {
       </div>
 
       <div className="card">
-        <h3>Normas Registradas ({documents.length})</h3>
-        {documents.length === 0 ? (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>
+            Normas Registradas ({loadingDocs ? "..." : documents.length})
+          </h3>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void loadDocuments()}
+            disabled={loadingDocs}
+          >
+            {loadingDocs ? "Cargando..." : "Actualizar lista"}
+          </button>
+        </div>
+        {loadingDocs ? (
+          <p className="chunk-body">Cargando normas oficiales registradas en la biblioteca...</p>
+        ) : documents.length === 0 ? (
           <p className="chunk-body">
             Aún no hay normas cargadas. Presiona "Sincronizar 7 portales oficiales" o arrastra un PDF arriba.
           </p>

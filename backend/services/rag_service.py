@@ -227,7 +227,23 @@ def _try_live_fx_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
     norm = _normalize_text(question)
     if "tipo de cambio" not in norm and not ("cambio" in norm and ("dolar" in norm or "sbs" in norm or "sunat" in norm)):
         return None
-    target_date = _extract_date_from_question(question) or date.today()
+    normative_markers = (
+        "se utiliza", "se usa", "se aplica", "para efectos", "reglamento", "norma",
+        "articulo", "factura", "facturas", "comprobante", "credito fiscal", "igv",
+        "renta", "diferencia de cambio", "registro de compras", "registro de ventas",
+        "convertir", "conversion", "criterio", "regla", "que tipo de cambio",
+    )
+    explicit_date = _extract_date_from_question(question)
+    if explicit_date is None and any(marker in norm for marker in normative_markers):
+        return None
+    live_quote_markers = (
+        "hoy", "ayer", "actual", "vigente", "cuanto esta", "cuanto es", "cotizacion",
+        "valor del dolar", "precio del dolar", "cual es el tipo de cambio",
+        "cual fue el tipo de cambio", "publicado para", "del dia",
+    )
+    if explicit_date is None and not any(marker in norm for marker in live_quote_markers):
+        return None
+    target_date = explicit_date or date.today()
     iso_str = target_date.isoformat()
 
     try:

@@ -157,7 +157,7 @@ class TaxInferenceWorker:
         from ai_model_core.inference.generator import QuantizedGenerator
 
         weights_dir, adapters_root = _resolve_model_paths()
-        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.3")
+        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.4")
         self.generator = QuantizedGenerator(
             adapter_version=adapter_version,
             weights_dir=weights_dir,
@@ -182,21 +182,27 @@ class TaxInferenceWorker:
     secrets=env_secrets,
     timeout=1800,
 )
-def train_adapter(batch_version: str = "v0.2", epochs: int = 2) -> dict:
+def train_adapter(batch_version: str = "v0.4", epochs: int = 2, volume_dataset: str = "") -> dict:
     if "/root" not in sys.path:
         sys.path.insert(0, "/root")
     os.chdir("/root")
     from ai_model_core.config import QLoRATrainingConfig
     from ai_model_core.training.qlora_trainer import QLoRATrainer
-    from backend.services.curation_service import CurationService
 
     weights_dir, adapters_root = _resolve_model_paths()
-    dataset_path_str = CurationService().export_approved_jsonl(batch_version)
+    if volume_dataset:
+        dataset_path = Path(ARTIFACTS_MOUNT) / volume_dataset.lstrip("/")
+        if not dataset_path.exists():
+            raise FileNotFoundError(f"Dataset no encontrado en volumen: {dataset_path}")
+    else:
+        from backend.services.curation_service import CurationService
+
+        dataset_path = Path(CurationService().export_approved_jsonl(batch_version))
     config = QLoRATrainingConfig(
         profile="colab_t4",
         base_weights_dir=weights_dir,
         output_adapter_dir=adapters_root / batch_version,
-        dataset_path=Path(dataset_path_str),
+        dataset_path=dataset_path,
         lora_r=16,
         lora_alpha=32,
         max_seq_len=2048,

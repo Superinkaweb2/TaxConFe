@@ -73,10 +73,25 @@ async def list_normative_documents() -> list[DocumentListItem]:
             params={
                 "select": "id,source_name,norm_number,title,hierarchy_level,is_citable,effective_from,source_url,created_at",
                 "order": "created_at.desc",
-                "limit": "100",
+                "limit": "500",
             },
         )
-        return [DocumentListItem.model_validate(row) for row in rows]
+        items: list[DocumentListItem] = []
+        for row in rows:
+            items.append(
+                DocumentListItem(
+                    id=str(row.get("id", "")),
+                    source_name=str(row.get("source_name") or "sunat"),
+                    norm_number=str(row.get("norm_number") or "Sin número"),
+                    title=str(row.get("title") or "Documento normativo"),
+                    hierarchy_level=int(row.get("hierarchy_level") or 1),
+                    is_citable=bool(row.get("is_citable", True)),
+                    effective_from=row.get("effective_from"),
+                    source_url=row.get("source_url"),
+                    created_at=row.get("created_at"),
+                )
+            )
+        return items
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=502, detail=f"Supabase error: {exc.response.text}") from exc
     except Exception as exc:
