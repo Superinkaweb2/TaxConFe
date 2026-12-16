@@ -105,10 +105,13 @@ app = modal.App(name=APP_NAME)
     volumes={ARTIFACTS_MOUNT: artifacts_volume},
     timeout=900,
 )
-def download_base_weights(repo_id: str = "Qwen/Qwen3-1.7B") -> str:
+def download_base_weights(
+    repo_id: str = "Qwen/Qwen3-4B",
+    subdir: str = "base_weights_4b",
+) -> str:
     from huggingface_hub import snapshot_download
 
-    target_dir = Path(ARTIFACTS_MOUNT) / "base_weights"
+    target_dir = Path(ARTIFACTS_MOUNT) / subdir
     target_dir.mkdir(parents=True, exist_ok=True)
     local_path = snapshot_download(
         repo_id=repo_id,
@@ -126,6 +129,13 @@ def download_base_weights(repo_id: str = "Qwen/Qwen3-1.7B") -> str:
     )
     artifacts_volume.commit()
     return local_path
+
+
+def _resolve_model_paths() -> tuple[Path, Path]:
+    weights_4b = Path(ARTIFACTS_MOUNT) / "base_weights_4b"
+    if (weights_4b / "config.json").exists():
+        return weights_4b, Path(ARTIFACTS_MOUNT) / "adapters_4b"
+    return Path(ARTIFACTS_MOUNT) / "base_weights", Path(ARTIFACTS_MOUNT) / "adapters"
 
 
 @app.cls(
@@ -146,11 +156,12 @@ class TaxInferenceWorker:
         from ai_model_core.config import QuantizationConfig
         from ai_model_core.inference.generator import QuantizedGenerator
 
-        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.1")
+        weights_dir, adapters_root = _resolve_model_paths()
+        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.3")
         self.generator = QuantizedGenerator(
             adapter_version=adapter_version,
-            weights_dir=Path(ARTIFACTS_MOUNT) / "base_weights",
-            adapters_root=Path(ARTIFACTS_MOUNT) / "adapters",
+            weights_dir=weights_dir,
+            adapters_root=adapters_root,
             quant_config=QuantizationConfig(load_in_4bit=True),
         )
         self.generator.ensure_loaded()
@@ -179,11 +190,12 @@ def train_adapter(batch_version: str = "v0.2", epochs: int = 2) -> dict:
     from ai_model_core.training.qlora_trainer import QLoRATrainer
     from backend.services.curation_service import CurationService
 
+    weights_dir, adapters_root = _resolve_model_paths()
     dataset_path_str = CurationService().export_approved_jsonl(batch_version)
     config = QLoRATrainingConfig(
         profile="colab_t4",
-        base_weights_dir=Path(ARTIFACTS_MOUNT) / "base_weights",
-        output_adapter_dir=Path(ARTIFACTS_MOUNT) / "adapters" / batch_version,
+        base_weights_dir=weights_dir,
+        output_adapter_dir=adapters_root / batch_version,
         dataset_path=Path(dataset_path_str),
         lora_r=16,
         lora_alpha=32,
@@ -257,6 +269,26 @@ def backfill_embeddings_remote(batch_size: int = 32, max_rows: int = 4000) -> di
                 offset += 1
 
     return {"updated": total_updated, "failed": total_failed}
+
+
+@app.function(
+    image=cpu_image,
+    volumes={ARTIFACTS_MOUNT: artifacts_volume},
+    secrets=env_secrets,
+    schedule=modal.Cron("0 12 * * *"),
+    timeout=600,
+)
+def daily_official_sync() -> dict:
+    if "/root" not in sys.path:
+        sys.path.insert(0, "/root")
+    os.chdir("/root")
+    from data_pipeline.scrapers.sync_runner import sync_official_sources_to_supabase
+
+    report = sync_official_sources_to_supabase(
+        sources=["sunat", "sbs", "el_peruano", "tribunal_fiscal_mef"],
+        max_per_source=3,
+    )
+    return report.model_dump(mode="json")
 
 
 @app.function(

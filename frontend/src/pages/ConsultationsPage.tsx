@@ -31,6 +31,32 @@ const SAMPLE_QUESTIONS = [
   "¿Cómo se amarra el pago del FV 1662 código 1041 con el crédito fiscal del FV 621?"
 ];
 
+const URL_SPLIT_PATTERN = /(https?:\/\/[^\s<>"']+)/g;
+
+function renderTextWithLinks(text: string) {
+  const parts = text.split(URL_SPLIT_PATTERN);
+  return parts.map((part, idx) => {
+    if (part.startsWith("http://") || part.startsWith("https://")) {
+      const cleanHref = part.replace(/[.,;:)\]]+$/, "");
+      const trailing = part.slice(cleanHref.length);
+      return (
+        <span key={`${cleanHref}-${idx}`}>
+          <a
+            href={cleanHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "var(--accent-bright)", textDecoration: "underline", wordBreak: "break-all" }}
+          >
+            {cleanHref}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 function createEmptyThread(): ChatThread {
   return {
     id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -501,7 +527,7 @@ export function ConsultationsPage() {
                       </span>
                     )}
                   </div>
-                  <div className="msg-bubble">{msg.text}</div>
+                  <div className="msg-bubble">{renderTextWithLinks(msg.text)}</div>
 
                   {msg.role === "assistant" && (
                     <div className="msg-meta">
@@ -669,6 +695,23 @@ export function ConsultationsPage() {
                         {chunk.article_ref && <span className="badge">{chunk.article_ref}</span>}
                       </div>
                       <div className="chunk-body">{chunk.content}</div>
+                      {chunk.source_url && (
+                        <a
+                          href={chunk.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "inline-block",
+                            marginTop: 8,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: "var(--accent-bright)",
+                            textDecoration: "underline"
+                          }}
+                        >
+                          Abrir fuente oficial ↗
+                        </a>
+                      )}
                     </article>
                   ))
                 )}

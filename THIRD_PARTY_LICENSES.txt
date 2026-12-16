@@ -33,3 +33,8 @@ including the Apache License, Version 2.0.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+- Qwen/Qwen3-4B (Alibaba Cloud) — Apache License 2.0
+- sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 — Apache License 2.0
+- jinaai/jina-reranker-v2-base-multilingual — Apache License 2.0
+- BAAI/bge-m3 and BAAI/bge-reranker-v2-m3 — MIT License

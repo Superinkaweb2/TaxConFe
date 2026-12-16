@@ -62,6 +62,21 @@ class SupabaseRestClient:
             response.raise_for_status()
             return list(response.json())
 
+    def delete(
+        self,
+        table: str,
+        match_params: dict[str, str],
+    ) -> int:
+        with httpx.Client(timeout=20.0) as client:
+            response = client.delete(
+                f"{self.base_url}/{table}",
+                headers=self.headers,
+                params=match_params,
+            )
+            response.raise_for_status()
+            data = response.json()
+            return len(data) if isinstance(data, list) else 0
+
     def rpc(
         self,
         function_name: str,

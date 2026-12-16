@@ -6,12 +6,15 @@ import re
 from typing import Optional, Protocol
 import unicodedata
 import uuid
+import httpx
 from pydantic import BaseModel, Field
 from ai_model_core.config import GenerationRequest, GenerationResult, QuantizationConfig
 from backend.core.config import get_settings
 from backend.db.supabase_client import SupabaseRestClient
 from backend.services.embedding_service import format_pgvector_literal, get_shared_embedder
+from backend.services.reranker_service import get_shared_reranker
 from data_pipeline.schemas import NormativeChunk, NormativeConflict, SourceHierarchyLevel
+from data_pipeline.scrapers.live_search import search_official_portals_live
 
 
 SPANISH_STOPWORDS = {
@@ -96,8 +99,199 @@ SCHEDULE_TRIGGER_TERMS = {
 
 FX_TRIGGER_TERMS = {"cambio", "dolar", "dolares", "sbs", "ponderado"}
 
+SPECIFIC_TAX_ROOTS = (
+    "percepcion",
+    "retencion",
+    "detraccion",
+    "prorrata",
+    "itan",
+    "imputacion",
+    "domiciliad",
+    "sire",
+    "rce",
+    "rvie",
+    "cdi",
+    "convenio",
+    "578",
+    "ssco",
+    "exportacion",
+    "cronograma",
+    "vencimiento",
+    "atraso",
+    "multa",
+    "gradualidad",
+    "rectificatoria",
+    "1662",
+    "1041",
+    "303",
+    "328",
+    "173",
+    "617",
+    "restaurante",
+    "hotel",
+    "reintegro",
+    "bancarizacion",
+    "drawback",
+    "saldo",
+)
+
+
+def _extract_required_concepts(question: str) -> set[str]:
+    norm_q = _normalize_text(question)
+    return {root for root in SPECIFIC_TAX_ROOTS if root in norm_q}
+
+
+def _passes_concept_guard(text: str, required_concepts: set[str]) -> bool:
+    if not required_concepts:
+        return True
+    norm_t = _normalize_text(text)
+    matched = sum(1 for root in required_concepts if root in norm_t)
+    needed = 1 if len(required_concepts) <= 2 else 2
+    return matched >= needed
+
 UUID_PATTERN = re.compile(r"[\[\(]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\]\)]?", re.I)
 SHORT_UUID_PATTERN = re.compile(r"\[[0-9a-f]{6,8}-[0-9a-f]{4}-[0-9a-f-]{2,}\b\]?", re.I)
+
+
+OFFICIAL_PORTALS_DIRECTORY = {
+    "sunat": ("Portal Oficial de SUNAT", "https://www.sunat.gob.pe/", "sunat"),
+    "peruano": ("Diario Oficial El Peruano — Normas Legales", "https://elperuano.pe/normaslegales", "el_peruano"),
+    "congreso": ("Congreso de la República — Archivo Digital de Legislación", "https://www.congreso.gob.pe/", "congreso"),
+    "tribunal": ("Portal del Tribunal Fiscal (MEF / Gob.pe)", "https://www.gob.pe/72915-ministerio-de-economia-y-finanzas-portal-del-tribunal-fiscal", "tribunal_fiscal_gob"),
+    "mef": ("Tribunal Fiscal — Ministerio de Economía y Finanzas (MEF)", "https://www.mef.gob.pe/es/?option=com_content&view=category&id=665&Itemid=100145&lang=es", "tribunal_fiscal_mef"),
+    "sbs": ("Superintendencia de Banca, Seguros y AFP (SBS)", "https://www.sbs.gob.pe/", "sbs"),
+    "gob": ("Congreso de la República en Gob.pe", "https://www.gob.pe/congreso-de-la-republica", "gob_pe_congreso"),
+}
+
+MONTH_MAP_ES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "setiembre": 9, "septiembre": 9, "octubre": 10,
+    "noviembre": 11, "diciembre": 12,
+}
+
+
+def _extract_date_from_question(question: str) -> Optional[date]:
+    norm = _normalize_text(question)
+    iso = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", norm)
+    if iso:
+        try:
+            return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        except ValueError:
+            return None
+    dmy = re.search(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b", norm)
+    if dmy:
+        try:
+            return date(int(dmy.group(3)), int(dmy.group(2)), int(dmy.group(1)))
+        except ValueError:
+            return None
+    es = re.search(r"\b(\d{1,2})\s+de\s+([a-z]+)(?:\s+de(?:l)?\s+(20\d{2}))?\b", norm)
+    if es:
+        day_num = int(es.group(1))
+        month_num = MONTH_MAP_ES.get(es.group(2))
+        year_num = int(es.group(3)) if es.group(3) else date.today().year
+        if month_num:
+            try:
+                return date(year_num, month_num, day_num)
+            except ValueError:
+                return None
+    return None
+
+
+def _try_direct_portal_link_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
+    norm = _normalize_text(question)
+    is_link_intent = any(k in norm for k in ("link", "enlace", "url", "pagina", "portal", "web"))
+    if not is_link_intent or len(norm) > 110:
+        return None
+    if any(k in norm for k in ("igv", "renta", "621", "617", "percepcion", "retencion", "detraccion", "prorrata", "cambio", "cronograma")):
+        return None
+    for key, (label, url, src) in OFFICIAL_PORTALS_DIRECTORY.items():
+        if key in norm:
+            answer = f"El enlace oficial de {label} es:\n{url}"
+            chunk = NormativeChunk(
+                chunk_id=str(uuid.uuid4()),
+                document_id=f"portal-{src}",
+                chunk_index=0,
+                article_ref="Portal oficial",
+                content=f"{label}: {url}",
+                source_name=src,
+                source_url=url,
+                norm_number=label,
+                hierarchy_level=SourceHierarchyLevel.NORMA_VIGENTE,
+                is_citable=True,
+            )
+            return answer, chunk
+    return None
+
+
+def _try_live_fx_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
+    norm = _normalize_text(question)
+    if "tipo de cambio" not in norm and not ("cambio" in norm and ("dolar" in norm or "sbs" in norm or "sunat" in norm)):
+        return None
+    target_date = _extract_date_from_question(question) or date.today()
+    iso_str = target_date.isoformat()
+
+    try:
+        with httpx.Client(timeout=8.0) as http:
+            resp = http.get("https://api.apis.net.pe/v1/tipo-cambio-sunat", params={"fecha": iso_str})
+            if resp.status_code == 200:
+                data = resp.json()
+                compra = data.get("compra")
+                venta = data.get("venta")
+                fecha_pub = data.get("fecha") or iso_str
+                if compra and venta:
+                    url = "https://e-consulta.sunat.gob.pe/cl-at-ittipcam/tcS01Alias"
+                    answer = (
+                        f"Según el Tipo de Cambio Oficial SUNAT/SBS para el {fecha_pub}:\n"
+                        f"- Compra: S/ {compra}\n"
+                        f"- Venta: S/ {venta}\n\n"
+                        f"Consulta oficial: {url}"
+                    )
+                    chunk = NormativeChunk(
+                        chunk_id=str(uuid.uuid4()),
+                        document_id="live-fx-sunat",
+                        chunk_index=0,
+                        article_ref=f"Fecha {fecha_pub}",
+                        content=f"Tipo de Cambio Oficial SUNAT/SBS ({fecha_pub}): Compra S/ {compra} | Venta S/ {venta}. Fuente: {url}",
+                        source_name="sbs",
+                        source_url=url,
+                        norm_number="Tipo de Cambio Oficial SUNAT / SBS",
+                        hierarchy_level=SourceHierarchyLevel.NORMA_VIGENTE,
+                        is_citable=True,
+                    )
+                    return answer, chunk
+    except Exception:
+        pass
+
+    try:
+        with httpx.Client(timeout=8.0) as http:
+            resp = http.get("https://www.sunat.gob.pe/a/txt/tipoCambio.txt")
+            if resp.status_code == 200 and "|" in resp.text:
+                parts = [p.strip() for p in resp.text.strip().split("|") if p.strip()]
+                if len(parts) >= 3:
+                    fecha_txt, compra, venta = parts[0], parts[1], parts[2]
+                    url = "https://e-consulta.sunat.gob.pe/cl-at-ittipcam/tcS01Alias"
+                    answer = (
+                        f"Tipo de Cambio Oficial vigente publicado por SUNAT/SBS (fecha {fecha_txt}):\n"
+                        f"- Compra: S/ {compra}\n"
+                        f"- Venta: S/ {venta}\n\n"
+                        f"Consulta oficial: {url}"
+                    )
+                    chunk = NormativeChunk(
+                        chunk_id=str(uuid.uuid4()),
+                        document_id="live-fx-sunat-txt",
+                        chunk_index=0,
+                        article_ref=f"Fecha {fecha_txt}",
+                        content=f"Tipo de Cambio Oficial SUNAT/SBS ({fecha_txt}): Compra S/ {compra} | Venta S/ {venta}.",
+                        source_name="sbs",
+                        source_url=url,
+                        norm_number="Tipo de Cambio Oficial SUNAT / SBS",
+                        hierarchy_level=SourceHierarchyLevel.NORMA_VIGENTE,
+                        is_citable=True,
+                    )
+                    return answer, chunk
+    except Exception:
+        pass
+    return None
 
 
 def _clean_model_answer(text: str) -> str:
@@ -182,12 +376,27 @@ class RagConsultationService:
             if not query_vec:
                 return []
             client = self._get_client()
+            vec_literal = format_pgvector_literal(query_vec)
+            try:
+                rows = client.rpc(
+                    "hybrid_match_normative_chunks",
+                    {
+                        "query_text": question,
+                        "query_embedding": vec_literal,
+                        "match_count": match_count,
+                        "min_similarity": 0.48,
+                    },
+                )
+                if rows:
+                    return rows
+            except Exception:
+                pass
             return client.rpc(
                 "match_normative_chunks",
                 {
-                    "query_embedding": format_pgvector_literal(query_vec),
+                    "query_embedding": vec_literal,
                     "match_count": match_count,
-                    "min_similarity": 0.40,
+                    "min_similarity": 0.54,
                 },
             )
         except Exception:
@@ -255,6 +464,7 @@ class RagConsultationService:
         )
         docs_by_id = {str(row["id"]): row for row in doc_rows}
         query_terms = _tokenize_terms(question)
+        required_concepts = _extract_required_concepts(question)
 
         targeted_chunks = self._fetch_targeted_portal_chunks(query_terms, docs_by_id)
         if targeted_chunks:
@@ -269,12 +479,18 @@ class RagConsultationService:
                 sim = float(row.get("similarity") or 0.0)
                 doc = docs_by_id.get(chunk.document_id, {})
                 combined = f"{doc.get('norm_number', '')} {doc.get('title', '')} {chunk.article_ref or ''} {chunk.content}"
+                if not _passes_concept_guard(combined, required_concepts):
+                    continue
                 term_hits = len(query_terms & _tokenize_terms(combined))
                 lexical_boost = min(term_hits, 6) * 0.04
                 hierarchy_boost = (5 - int(chunk.hierarchy_level)) * 0.02
                 scored_semantic.append((sim + lexical_boost + hierarchy_boost, chunk))
-            scored_semantic.sort(key=lambda item: (item[0], -int(item[1].hierarchy_level)), reverse=True)
-            return [chunk for _, chunk in scored_semantic[:bounded_k]]
+            if scored_semantic:
+                scored_semantic.sort(key=lambda item: (item[0], -int(item[1].hierarchy_level)), reverse=True)
+                candidates = [chunk for _, chunk in scored_semantic[:10]]
+                reranked = get_shared_reranker().rerank(question, candidates, top_k=bounded_k)
+                if reranked:
+                    return reranked
 
         chunk_rows: list[dict] = []
         offset = 0
@@ -302,6 +518,8 @@ class RagConsultationService:
                 doc = docs_by_id.get(str(row["document_id"]), {})
                 header_text = f"{doc.get('norm_number', '')} {doc.get('title', '')} {row.get('article_ref') or ''}"
                 body_text = row["content"]
+                if not _passes_concept_guard(f"{header_text} {body_text}", required_concepts):
+                    continue
                 header_terms = _tokenize_terms(header_text)
                 body_terms = _tokenize_terms(body_text)
                 overlap_terms = query_terms & (header_terms | body_terms)
@@ -316,15 +534,61 @@ class RagConsultationService:
                 chunk = self._build_chunk(row, docs_by_id)
                 lexical_scored.append((lex_score, overlap, chunk))
 
-        if not lexical_scored:
-            return []
-        lexical_scored.sort(key=lambda item: (item[0], item[1], -int(item[2].hierarchy_level)), reverse=True)
-        return [chunk for _, _, chunk in lexical_scored[:bounded_k]]
+        if lexical_scored:
+            lexical_scored.sort(key=lambda item: (item[0], item[1], -int(item[2].hierarchy_level)), reverse=True)
+            return [chunk for _, _, chunk in lexical_scored[:bounded_k]]
+
+        if os.getenv("ENABLE_LIVE_WEB_FALLBACK", "true").strip().lower() in ("1", "true", "yes", "on"):
+            live_chunks = search_official_portals_live(
+                question=question,
+                required_terms=required_concepts or query_terms,
+                max_results=bounded_k,
+            )
+            if live_chunks:
+                return live_chunks[:bounded_k]
+        return []
 
     def answer_question(self, request: ConsultationRequest) -> ConsultationResponse:
-        retrieved = self._retrieve_ranked_chunks(request.question, request.top_k)
         consultation_id = str(uuid.uuid4())
         settings = get_settings()
+
+        direct_portal = _try_direct_portal_link_answer(request.question)
+        if direct_portal is not None:
+            direct_answer, direct_chunk = direct_portal
+            saved_id = self._save_pending_curation(
+                consultation_id=consultation_id,
+                question=request.question,
+                chunk_ids=[],
+                model_response=direct_answer,
+            )
+            return ConsultationResponse(
+                consultation_id=saved_id,
+                answer=direct_answer,
+                adapter_version=settings.active_adapter_version,
+                retrieved_chunks=[direct_chunk],
+                conflicts=[],
+                insufficient_evidence=False,
+            )
+
+        live_fx = _try_live_fx_answer(request.question)
+        if live_fx is not None:
+            fx_answer, fx_chunk = live_fx
+            saved_id = self._save_pending_curation(
+                consultation_id=consultation_id,
+                question=request.question,
+                chunk_ids=[],
+                model_response=fx_answer,
+            )
+            return ConsultationResponse(
+                consultation_id=saved_id,
+                answer=fx_answer,
+                adapter_version=settings.active_adapter_version,
+                retrieved_chunks=[fx_chunk],
+                conflicts=[],
+                insufficient_evidence=False,
+            )
+
+        retrieved = self._retrieve_ranked_chunks(request.question, request.top_k)
 
         if not retrieved:
             answer_text = (

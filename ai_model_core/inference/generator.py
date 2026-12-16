@@ -18,6 +18,20 @@ class BaseGenerator(ABC):
         raise NotImplementedError
 
 
+def _apply_repetition_penalty(
+    logits: torch.Tensor,
+    generated_ids: list[int],
+    penalty: float = 1.18,
+) -> torch.Tensor:
+    if not generated_ids or penalty <= 1.0:
+        return logits
+    penalized = logits.clone()
+    for token_id in set(generated_ids[-64:]):
+        val = penalized[0, token_id]
+        penalized[0, token_id] = val * penalty if val < 0 else val / penalty
+    return penalized
+
+
 def _sample_next_token(logits: torch.Tensor, temperature: float, top_p: float) -> torch.Tensor:
     if temperature <= 0.0:
         return torch.argmax(logits, dim=-1, keepdim=True)
@@ -97,7 +111,11 @@ class QuantizedGenerator(BaseGenerator):
                 past_key_values=past_key_values,
                 use_cache=True,
             )
-            next_token_logits = logits[:, -1, :]
+            next_token_logits = _apply_repetition_penalty(
+                logits=logits[:, -1, :],
+                generated_ids=generated_ids,
+                penalty=1.18,
+            )
             next_token = _sample_next_token(
                 logits=next_token_logits,
                 temperature=request.temperature,

@@ -2,7 +2,9 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
+import random
 from typing import Optional
 from pydantic import BaseModel
 from safetensors.torch import save_file
@@ -70,10 +72,20 @@ def _build_optimizer(model: torch.nn.Module, config: QLoRATrainingConfig, device
     if config.optimizer == "paged_adamw_8bit" and device.type == "cuda":
         try:
             import bitsandbytes as bnb
-            return bnb.optim.PagedAdamW8bit(trainable_params, lr=config.learning_rate)
+            return bnb.optim.PagedAdamW8bit(trainable_params, lr=config.learning_rate, weight_decay=0.01)
         except ImportError:
             pass
-    return torch.optim.AdamW(trainable_params, lr=config.learning_rate)
+    return torch.optim.AdamW(trainable_params, lr=config.learning_rate, weight_decay=0.01)
+
+
+def _cosine_lr_multiplier(step: int, total_steps: int, warmup_steps: int) -> float:
+    if total_steps <= 1:
+        return 1.0
+    if step < warmup_steps:
+        return float(step + 1) / float(max(1, warmup_steps))
+    progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+    progress = min(max(progress, 0.0), 1.0)
+    return max(0.05, 0.5 * (1.0 + math.cos(math.pi * progress)))
 
 
 class QLoRATrainer(BaseTrainer):
@@ -111,6 +123,36 @@ class QLoRATrainer(BaseTrainer):
         labels = ([-100] * prompt_cutoff) + full_ids[prompt_cutoff:]
         return full_ids, labels
 
+    @torch.no_grad()
+    def _evaluate(
+        self,
+        model: torch.nn.Module,
+        eval_encoded: list[tuple[list[int], list[int]]],
+        device: torch.device,
+    ) -> float:
+        if not eval_encoded:
+            return 0.0
+        model.eval()
+        total = 0.0
+        steps = 0
+        for input_ids_list, labels_list in eval_encoded:
+            if len(input_ids_list) < 2:
+                continue
+            input_ids = torch.tensor([input_ids_list], dtype=torch.long, device=device)
+            labels = torch.tensor([labels_list], dtype=torch.long, device=device)
+            logits = model(input_ids=input_ids)
+            shift_logits = logits[:, :-1, :].contiguous()
+            shift_labels = labels[:, 1:].contiguous()
+            loss = F.cross_entropy(
+                shift_logits.view(-1, shift_logits.size(-1)),
+                shift_labels.view(-1),
+                ignore_index=-100,
+            )
+            total += float(loss.item())
+            steps += 1
+        model.train()
+        return round(total / max(steps, 1), 4)
+
     def train(self, config: QLoRATrainingConfig) -> TrainingMetrics:
         samples = _load_jsonl_samples(config.dataset_path)
         tokenizer = self._tokenizer or TaxTokenizer(config.base_weights_dir)
@@ -140,14 +182,35 @@ class QLoRATrainer(BaseTrainer):
         device = next(model.parameters()).device
         optimizer = _build_optimizer(model, config, device)
 
-        encoded_samples = [self._encode_sample(tokenizer, s, config.max_seq_len) for s in samples]
+        encoded_all = [self._encode_sample(tokenizer, s, config.max_seq_len) for s in samples]
+        rng = random.Random(42)
+        shuffled = list(encoded_all)
+        rng.shuffle(shuffled)
+        if len(shuffled) >= 10:
+            val_size = max(1, int(len(shuffled) * 0.10))
+            eval_encoded = shuffled[:val_size]
+            train_encoded = shuffled[val_size:]
+        else:
+            eval_encoded = []
+            train_encoded = shuffled
+
+        updates_per_epoch = max(1, math.ceil(len(train_encoded) / float(config.gradient_accumulation_steps)))
+        total_opt_steps = updates_per_epoch * max(1, config.num_epochs)
+        warmup_steps = max(1, int(total_opt_steps * 0.05))
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            optimizer,
+            lr_lambda=lambda step: _cosine_lr_multiplier(step, total_opt_steps, warmup_steps),
+        )
+
         total_loss = 0.0
         total_steps = 0
 
-        for _ in range(config.num_epochs):
+        for epoch_idx in range(config.num_epochs):
+            epoch_data = list(train_encoded)
+            random.Random(100 + epoch_idx).shuffle(epoch_data)
             optimizer.zero_grad(set_to_none=True)
             accum_count = 0
-            for idx, (input_ids_list, labels_list) in enumerate(encoded_samples):
+            for idx, (input_ids_list, labels_list) in enumerate(epoch_data):
                 if len(input_ids_list) < 2:
                     continue
                 input_ids = torch.tensor([input_ids_list], dtype=torch.long, device=device)
@@ -168,17 +231,20 @@ class QLoRATrainer(BaseTrainer):
                 total_steps += 1
                 accum_count += 1
 
-                is_last = idx == len(encoded_samples) - 1
+                is_last = idx == len(epoch_data) - 1
                 if accum_count >= config.gradient_accumulation_steps or is_last:
                     torch.nn.utils.clip_grad_norm_(
                         [p for p in model.parameters() if p.requires_grad],
                         max_norm=1.0,
                     )
                     optimizer.step()
+                    scheduler.step()
                     optimizer.zero_grad(set_to_none=True)
                     accum_count = 0
 
         avg_loss = round(total_loss / max(total_steps, 1), 4)
+        eval_loss = self._evaluate(model, eval_encoded, device) if eval_encoded else avg_loss
+
         config.output_adapter_dir.mkdir(parents=True, exist_ok=True)
         lora_weights = extract_lora_state_dict(model)
         save_file(lora_weights, str(config.output_adapter_dir / "adapter_weights.safetensors"))
@@ -202,7 +268,7 @@ class QLoRATrainer(BaseTrainer):
             dataset_sha256=_compute_file_sha256(config.dataset_path),
             created_at=datetime.now(timezone.utc),
             fabricated_citations_rate=0.0,
-            notes=f"profile={config.profile}, epochs={config.num_epochs}, train_loss={avg_loss}",
+            notes=f"profile={config.profile}, epochs={config.num_epochs}, train_loss={avg_loss}, eval_loss={eval_loss}",
         )
         self._registry.adapters_root = config.output_adapter_dir.parent
         self._registry.register(manifest)
@@ -210,7 +276,7 @@ class QLoRATrainer(BaseTrainer):
         return TrainingMetrics(
             adapter_version=adapter_version,
             train_loss=avg_loss,
-            eval_loss=avg_loss,
+            eval_loss=eval_loss,
             samples_count=len(samples),
             epochs_completed=config.num_epochs,
             output_dir=config.output_adapter_dir,
