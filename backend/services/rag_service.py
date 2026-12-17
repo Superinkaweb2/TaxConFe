@@ -232,10 +232,11 @@ def _try_live_fx_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
         "articulo", "factura", "facturas", "comprobante", "credito fiscal", "igv",
         "renta", "diferencia de cambio", "registro de compras", "registro de ventas",
         "convertir", "conversion", "criterio", "regla", "que tipo de cambio",
+        "valorizar", "activos", "pasivos", "cierre del ejercicio", "al 31 de diciembre",
     )
-    explicit_date = _extract_date_from_question(question)
-    if explicit_date is None and any(marker in norm for marker in normative_markers):
+    if any(marker in norm for marker in normative_markers):
         return None
+    explicit_date = _extract_date_from_question(question)
     live_quote_markers = (
         "hoy", "ayer", "actual", "vigente", "cuanto esta", "cuanto es", "cotizacion",
         "valor del dolar", "precio del dolar", "cual es el tipo de cambio",
@@ -657,6 +658,47 @@ class RagConsultationService:
             _RESPONSE_CACHE[cache_key] = gen_result
 
         cleaned_answer = _clean_model_answer(gen_result.text) or gen_result.text
+        is_insufficient = gen_result.insufficient_evidence or (
+            "insuficiencia de evidencia normativa" in _normalize_text(cleaned_answer)
+        )
+
+        if is_insufficient and os.getenv("ENABLE_LIVE_WEB_FALLBACK", "true").strip().lower() in ("1", "true", "yes", "on"):
+            required_concepts = _extract_required_concepts(request.question)
+            query_terms = _tokenize_terms(request.question)
+            live_chunks = search_official_portals_live(
+                question=request.question,
+                required_terms=required_concepts or query_terms,
+                max_results=MAX_TOP_K,
+            )
+            if live_chunks:
+                live_context = [
+                    (
+                        f"[Fuente {idx}] N{int(chunk.hierarchy_level)} | "
+                        f"{chunk.norm_number} ({chunk.article_ref or 'gral'})"
+                        f"{f' | URL: {chunk.source_url}' if chunk.source_url else ''}: "
+                        f"{chunk.content[:MAX_CHARS_PER_CHUNK]}"
+                    )
+                    for idx, chunk in enumerate(live_chunks, start=1)
+                ]
+                generator = self._get_generator()
+                live_gen = generator.generate(
+                    GenerationRequest(
+                        prompt=request.question,
+                        context_chunks=live_context,
+                        max_new_tokens=MAX_NEW_TOKENS_CHAT,
+                        temperature=0.1,
+                    )
+                )
+                live_cleaned = _clean_model_answer(live_gen.text) or live_gen.text
+                live_insuf = live_gen.insufficient_evidence or (
+                    "insuficiencia de evidencia normativa" in _normalize_text(live_cleaned)
+                )
+                if not live_insuf:
+                    cleaned_answer = live_cleaned
+                    retrieved = live_chunks
+                    chunk_ids = [chunk.chunk_id for chunk in retrieved if chunk.chunk_id]
+                    is_insufficient = False
+                    gen_result = live_gen
 
         saved_id = self._save_pending_curation(
             consultation_id=consultation_id,
@@ -671,7 +713,7 @@ class RagConsultationService:
             adapter_version=gen_result.adapter_version,
             retrieved_chunks=retrieved,
             conflicts=[],
-            insufficient_evidence=gen_result.insufficient_evidence,
+            insufficient_evidence=is_insufficient,
         )
 
     def _save_pending_curation(
