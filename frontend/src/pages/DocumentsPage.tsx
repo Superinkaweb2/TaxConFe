@@ -1,4 +1,4 @@
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchNormativeDocuments,
   importNormativeUrl,
@@ -13,22 +13,44 @@ const HIERARCHY_LABELS: Record<number, string> = {
   2: "Nivel 2 · Informe / Oficio SUNAT",
   3: "Nivel 3 · RTF Observancia Obligatoria",
   4: "Nivel 4 · Otras RTF / Casaciones",
-  5: "Nivel 5 · Señal especialista (no citable)"
+  5: "Nivel 5 · Señal especialista"
+};
+
+const SOURCE_DISPLAY_LABELS: Record<string, string> = {
+  sunat: "SUNAT",
+  el_peruano: "El Peruano",
+  congreso: "Congreso",
+  gob_pe_congreso: "Congreso (Gob.pe)",
+  tribunal_fiscal_gob: "Tribunal Fiscal (Gob.pe)",
+  tribunal_fiscal_mef: "Tribunal Fiscal (MEF)",
+  sbs: "SBS",
+  bateria_ff: "Batería Verificada FF",
+  accountant_upload: "Carga Manual"
 };
 
 const OFFICIAL_SOURCES = [
-  { key: "sunat", name: "SUNAT", url: "sunat.gob.pe", desc: "TUO IGV/Renta, informes y resoluciones" },
-  { key: "el_peruano", name: "El Peruano", url: "elperuano.pe", desc: "Normas Legales tributarias y MEF" },
-  { key: "congreso", name: "Congreso", url: "congreso.gob.pe", desc: "Archivo Digital de la Legislación" },
-  { key: "gob_pe_congreso", name: "Gob.pe Congreso", url: "gob.pe/congreso", desc: "Publicaciones legislativas vigentes" },
-  { key: "tribunal_fiscal_gob", name: "Tribunal Fiscal (Gob.pe)", url: "gob.pe/72915", desc: "Portal oficial del Tribunal Fiscal" },
-  { key: "tribunal_fiscal_mef", name: "Tribunal Fiscal (MEF)", url: "mef.gob.pe", desc: "Jurisprudencia y resoluciones RTF" },
-  { key: "sbs", name: "SBS", url: "sbs.gob.pe", desc: "Tipos de cambio y normativa financiera" }
+  { key: "sunat", name: "SUNAT", url: "sunat.gob.pe", href: "https://www.sunat.gob.pe/", desc: "TUO IGV/Renta, informes y resoluciones" },
+  { key: "el_peruano", name: "El Peruano", url: "elperuano.pe", href: "https://elperuano.pe/normaslegales", desc: "Normas Legales tributarias y MEF" },
+  { key: "congreso", name: "Congreso", url: "congreso.gob.pe", href: "https://www.congreso.gob.pe/", desc: "Archivo Digital de la Legislación" },
+  { key: "gob_pe_congreso", name: "Gob.pe Congreso", url: "gob.pe/congreso", href: "https://www.gob.pe/congreso-de-la-republica", desc: "Publicaciones legislativas vigentes" },
+  { key: "tribunal_fiscal_gob", name: "Tribunal Fiscal (Gob.pe)", url: "gob.pe/72915", href: "https://www.gob.pe/72915-ministerio-de-economia-y-finanzas-portal-del-tribunal-fiscal", desc: "Portal oficial del Tribunal Fiscal" },
+  { key: "tribunal_fiscal_mef", name: "Tribunal Fiscal (MEF)", url: "mef.gob.pe", href: "https://www.mef.gob.pe/es/?option=com_content&view=category&id=665&Itemid=100145&lang=es", desc: "Jurisprudencia y resoluciones RTF" },
+  { key: "sbs", name: "SBS", url: "sbs.gob.pe", href: "https://www.sbs.gob.pe/", desc: "Tipos de cambio y normativa financiera" }
 ];
+
+const PAGE_SIZE = 20;
+
+function formatSourceLabel(raw: string): string {
+  return SOURCE_DISPLAY_LABELS[raw] ?? raw.replace(/_/g, " ");
+}
 
 export function DocumentsPage() {
   const [documents, setDocuments] = useState<DocumentListItemDto[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [levelFilter, setLevelFilter] = useState("all");
+  const [page, setPage] = useState(1);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -57,6 +79,38 @@ export function DocumentsPage() {
   useEffect(() => {
     void loadDocuments();
   }, []);
+
+  const availableSources = useMemo(() => {
+    const unique = Array.from(new Set(documents.map((d) => d.source_name))).sort();
+    return unique;
+  }, [documents]);
+
+  const filteredDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (sourceFilter !== "all" && doc.source_name !== sourceFilter) {
+        return false;
+      }
+      if (levelFilter !== "all" && String(doc.hierarchy_level) !== levelFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${doc.norm_number} ${doc.title} ${formatSourceLabel(doc.source_name)}`.toLowerCase();
+        if (!hay.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [documents, searchQuery, sourceFilter, levelFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedDocs = filteredDocs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, sourceFilter, levelFilter]);
 
   async function processFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) {
@@ -158,16 +212,25 @@ export function DocumentsPage() {
 
       <div className="card">
         <h3>Sincronización de 7 Portales Oficiales</h3>
-        <div className="sources-grid">
+        <div className="sources-grid sources-grid-balanced">
           {OFFICIAL_SOURCES.map((src) => {
             const stat = syncReport?.sources.find((s) => s.source_name === src.key);
             return (
-              <div key={src.key} className="source-tile">
-                <strong>{src.name}</strong>
+              <a
+                key={src.key}
+                href={src.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="source-tile source-tile-link"
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                  <strong>{src.name}</strong>
+                  <span style={{ fontSize: 11, opacity: 0.7 }}>↗</span>
+                </div>
                 <span>{src.url}</span>
                 <span>{src.desc}</span>
                 {stat && (
-                  <span className="badge badge-emerald" style={{ marginTop: 6, width: "fit-content" }}>
+                  <span className="badge badge-emerald nowrap-badge" style={{ marginTop: 6, width: "fit-content" }}>
                     {stat.ingested > 0
                       ? `+${stat.ingested} nuevas · ${stat.chunks_indexed} secciones`
                       : stat.skipped_duplicates > 0
@@ -175,9 +238,14 @@ export function DocumentsPage() {
                         : "Sin novedades nuevas"}
                   </span>
                 )}
-              </div>
+              </a>
             );
           })}
+          <div className="source-tile source-tile-summary">
+            <strong>Estado de Biblioteca</strong>
+            <span className="summary-metric">{loadingDocs ? "..." : documents.length} normas</span>
+            <span>Sincronización automática diaria 7:00 a. m. (hora Perú)</span>
+          </div>
         </div>
         <button
           type="button"
@@ -289,9 +357,9 @@ export function DocumentsPage() {
       </div>
 
       <div className="card">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
           <h3 style={{ margin: 0 }}>
-            Normas Registradas ({loadingDocs ? "..." : documents.length})
+            Normas Registradas ({loadingDocs ? "..." : `${filteredDocs.length} de ${documents.length}`})
           </h3>
           <button
             type="button"
@@ -302,41 +370,124 @@ export function DocumentsPage() {
             {loadingDocs ? "Cargando..." : "Actualizar lista"}
           </button>
         </div>
+
+        <div className="filter-toolbar">
+          <input
+            type="search"
+            className="filter-search-input"
+            placeholder="Buscar por número de norma o título (ej. 179-2004, IGV, 133-2013)..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <select
+            className="filter-select"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            aria-label="Filtrar por fuente"
+          >
+            <option value="all">Todas las fuentes</option>
+            {availableSources.map((src) => (
+              <option key={src} value={src}>
+                {formatSourceLabel(src)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="filter-select"
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            aria-label="Filtrar por nivel jerárquico"
+          >
+            <option value="all">Todos los niveles</option>
+            <option value="1">Nivel 1 · Norma vigente</option>
+            <option value="2">Nivel 2 · Informe / Oficio SUNAT</option>
+            <option value="3">Nivel 3 · RTF Observancia Obligatoria</option>
+            <option value="4">Nivel 4 · Otras RTF / Casaciones</option>
+            <option value="5">Nivel 5 · Señal especialista</option>
+          </select>
+        </div>
+
         {loadingDocs ? (
           <p className="chunk-body">Cargando normas oficiales registradas en la biblioteca...</p>
-        ) : documents.length === 0 ? (
+        ) : filteredDocs.length === 0 ? (
           <p className="chunk-body">
-            Aún no hay normas cargadas. Presiona "Sincronizar 7 portales oficiales" o arrastra un PDF arriba.
+            {documents.length === 0
+              ? 'Aún no hay normas cargadas. Presiona "Sincronizar 7 portales oficiales" o arrastra un PDF arriba.'
+              : "No hay normas que coincidan con el filtro aplicado."}
           </p>
         ) : (
-          <div className="table-responsive">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Norma</th>
-                  <th>Título</th>
-                  <th>Jerarquía</th>
-                  <th>Fuente</th>
-                  <th>Vigencia</th>
-                </tr>
-              </thead>
-              <tbody>
-                {documents.map((doc) => (
-                  <tr key={doc.id}>
-                    <td><strong>{doc.norm_number}</strong></td>
-                    <td>{doc.title}</td>
-                    <td>
-                      <span className={`badge ${doc.hierarchy_level === 5 ? "badge-amber" : "badge-emerald"}`}>
-                        {HIERARCHY_LABELS[doc.hierarchy_level] ?? `Nivel ${doc.hierarchy_level}`}
-                      </span>
-                    </td>
-                    <td>{doc.source_name}</td>
-                    <td>{doc.effective_from ?? "-"}</td>
+          <>
+            <div className="table-responsive">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Norma</th>
+                    <th>Título</th>
+                    <th>Jerarquía</th>
+                    <th>Fuente</th>
+                    <th>Enlace</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {paginatedDocs.map((doc) => (
+                    <tr key={doc.id}>
+                      <td><strong>{doc.norm_number}</strong></td>
+                      <td>{doc.title}</td>
+                      <td>
+                        <span className={`badge nowrap-badge ${doc.hierarchy_level === 5 ? "badge-amber" : "badge-emerald"}`}>
+                          {HIERARCHY_LABELS[doc.hierarchy_level] ?? `Nivel ${doc.hierarchy_level}`}
+                        </span>
+                      </td>
+                      <td className="nowrap-cell">{formatSourceLabel(doc.source_name)}</td>
+                      <td className="nowrap-cell">
+                        {doc.source_url ? (
+                          <a
+                            href={doc.source_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "var(--accent-bright)", fontWeight: 600, textDecoration: "underline", fontSize: 12.5 }}
+                          >
+                            Abrir ↗
+                          </a>
+                        ) : (
+                          <span style={{ opacity: 0.5 }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="pagination-bar">
+                <span className="pagination-info">
+                  Mostrando {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredDocs.length)} de {filteredDocs.length}
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Anterior
+                  </button>
+                  <span className="pagination-page">
+                    Página {safePage} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Siguiente
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>

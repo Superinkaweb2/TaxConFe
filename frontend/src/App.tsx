@@ -40,7 +40,11 @@ export function App() {
   return (
     <Layout activeTab={resolvedTab} onSelectTab={setActiveTab}>
       {resolvedTab === "documents" && <DocumentsPage />}
-      {resolvedTab === "consultations" && <ConsultationsPage />}
+      {resolvedTab === "consultations" && (
+        <ConsultationsPage
+          onOpenLibrary={canManageLibrary ? () => setActiveTab("documents") : undefined}
+        />
+      )}
       {resolvedTab === "curation" && <CurationPage />}
       {resolvedTab === "manual" && <UserManualPage />}
     </Layout>

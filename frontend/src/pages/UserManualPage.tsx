@@ -14,9 +14,15 @@ export function UserManualPage() {
             ? "Guía operativa para administradores, supervisores y equipo de ingesta: consultas, carga normativa y flujo de doble aprobación."
             : "Guía práctica para contadores: cómo realizar consultas tributarias, verificar el respaldo normativo y aprovechar los paneles de trabajo."}
         </p>
+        <nav className="manual-toc" aria-label="Índice del manual">
+          <a href="#manual-que-es" className="manual-toc-chip">1. Cómo funciona</a>
+          <a href="#manual-privacidad" className="manual-toc-chip">2. Privacidad</a>
+          <a href="#manual-pasos" className="manual-toc-chip">3. Guía paso a paso</a>
+          <a href="#manual-niveles" className="manual-toc-chip">4. Los 5 niveles legales</a>
+        </nav>
       </div>
 
-      <div className="card">
+      <div id="manual-que-es" className="card">
         <h3>1. ¿Qué es Tax Con Fe y cómo funciona?</h3>
         <p className="manual-text">
           <strong>Tax Con Fe</strong> es un asistente tributario especializado en normativa peruana (SUNAT, FV 621 y FV 617). Antes de responder, busca semánticamente los 2 extractos oficiales más relevantes y los muestra a la derecha para que siempre puedas verificar el sustento legal.
@@ -57,14 +63,14 @@ export function UserManualPage() {
         </div>
       </div>
 
-      <div className="card">
+      <div id="manual-privacidad" className="card">
         <h3>2. Regla de Oro de Privacidad y Seguridad</h3>
         <div className="alert alert-warning" style={{ marginBottom: 0 }}>
           <strong>Importante:</strong> Nunca ingreses estados financieros, libros contables, RUC reales de clientes, facturas ni montos privados en tus consultas. El asistente solo orienta y cita normativa pública peruana; ninguna declaración FV 621 o FV 617 se calcula ni presenta automáticamente sin validación del contador responsable.
         </div>
       </div>
 
-      <div className="card">
+      <div id="manual-pasos" className="card">
         <h3>3. Cómo usar la plataforma paso a paso</h3>
 
         <div className="manual-block">
@@ -101,7 +107,7 @@ export function UserManualPage() {
         )}
       </div>
 
-      <div className="card">
+      <div id="manual-niveles" className="card">
         <h3>4. Los 5 Niveles Jerárquicos de Fuentes Normativas</h3>
         <p className="manual-text">
           Toda norma registrada se clasifica del 1 al 5 para respetar la jerarquía legal peruana y garantizar citas verificables:
@@ -119,35 +125,35 @@ export function UserManualPage() {
             </thead>
             <tbody>
               <tr>
-                <td><span className="badge badge-emerald">Nivel 1</span></td>
+                <td><span className="badge badge-emerald nowrap-badge">Nivel 1</span></td>
                 <td><strong>Norma vigente</strong></td>
                 <td>Leyes, D.L., D.S., TUO IGV/Renta, Reglamentos, R.S. y Cronogramas SUNAT</td>
                 <td><strong>Sí</strong></td>
                 <td>Máxima prioridad; prevalece sobre cualquier otro nivel.</td>
               </tr>
               <tr>
-                <td><span className="badge badge-emerald">Nivel 2</span></td>
+                <td><span className="badge badge-emerald nowrap-badge">Nivel 2</span></td>
                 <td><strong>Informes y oficios SUNAT</strong></td>
                 <td>Informes institucionales, cartas y orientaciones oficiales SUNAT</td>
                 <td><strong>Sí</strong></td>
                 <td>Criterio administrativo vigente de SUNAT para medir riesgo en fiscalización.</td>
               </tr>
               <tr>
-                <td><span className="badge badge-emerald">Nivel 3</span></td>
+                <td><span className="badge badge-emerald nowrap-badge">Nivel 3</span></td>
                 <td><strong>RTF Observancia Obligatoria</strong></td>
                 <td>Resoluciones del Tribunal Fiscal publicadas como JOO</td>
                 <td><strong>Sí</strong></td>
                 <td>Precedente vinculante obligatorio para SUNAT y el Tribunal Fiscal.</td>
               </tr>
               <tr>
-                <td><span className="badge badge-emerald">Nivel 4</span></td>
+                <td><span className="badge badge-emerald nowrap-badge">Nivel 4</span></td>
                 <td><strong>Otras RTF y Casaciones</strong></td>
                 <td>Resoluciones regulares del Tribunal Fiscal y Casaciones judiciales</td>
                 <td><strong>Sí</strong></td>
                 <td>Criterio de apoyo y defensa cuando el texto oficial está confirmado.</td>
               </tr>
               <tr>
-                <td><span className="badge badge-amber">Nivel 5</span></td>
+                <td><span className="badge badge-amber nowrap-badge">Nivel 5</span></td>
                 <td><strong>Señales de especialistas</strong></td>
                 <td>Notas internas, opiniones o apuntes sin valor normativo</td>
                 <td><strong>No</strong></td>
