@@ -79,16 +79,41 @@ export async function syncOfficialSources(
   return response.json();
 }
 
-export async function askTaxConsultation(payload: ConsultationRequestDto): Promise<ConsultationResponseDto> {
-  const response = await fetch(`${API_BASE_URL}/consultations`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
+export async function warmupConsultationEngine(): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/consultations/warmup`, { method: "POST" });
+  } catch {
   }
-  return response.json();
+}
+
+export async function askTaxConsultation(payload: ConsultationRequestDto): Promise<ConsultationResponseDto> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/consultations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (response.ok) {
+        return response.json();
+      }
+      const msg = await parseError(response);
+      if (attempt < 2 && response.status >= 500) {
+        lastError = new Error(msg);
+        await new Promise((resolve) => window.setTimeout(resolve, 4000));
+        continue;
+      }
+      throw new Error(msg);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("Error de conexión con el asistente.");
+      if (attempt < 2) {
+        await new Promise((resolve) => window.setTimeout(resolve, 4000));
+        continue;
+      }
+    }
+  }
+  throw lastError ?? new Error("No se pudo completar la consulta en este momento.");
 }
 
 export async function fetchPendingCurations(): Promise<CurationRecordDto[]> {

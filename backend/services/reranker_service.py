@@ -37,7 +37,7 @@ class CrossEncoderReranker:
         question: str,
         candidates: list[NormativeChunk],
         top_k: int = 2,
-        min_score: float = 0.15,
+        min_score: float = -2.0,
     ) -> list[NormativeChunk]:
         if not candidates:
             return []
@@ -59,7 +59,9 @@ class CrossEncoderReranker:
             reverse=True,
         )
         filtered = [chunk for score, chunk in paired if float(score) >= min_score]
-        return filtered[:top_k]
+        if filtered:
+            return filtered[:top_k]
+        return [chunk for _, chunk in paired[:top_k]]
 
 
 _SHARED_RERANKER: Optional[CrossEncoderReranker] = None

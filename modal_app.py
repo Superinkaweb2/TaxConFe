@@ -103,11 +103,11 @@ app = modal.App(name=APP_NAME)
 @app.function(
     image=gpu_image,
     volumes={ARTIFACTS_MOUNT: artifacts_volume},
-    timeout=900,
+    timeout=1800,
 )
 def download_base_weights(
-    repo_id: str = "Qwen/Qwen3-4B",
-    subdir: str = "base_weights_4b",
+    repo_id: str = "Qwen/Qwen3-14B",
+    subdir: str = "base_weights_14b",
 ) -> str:
     from huggingface_hub import snapshot_download
 
@@ -132,6 +132,9 @@ def download_base_weights(
 
 
 def _resolve_model_paths() -> tuple[Path, Path]:
+    weights_14b = Path(ARTIFACTS_MOUNT) / "base_weights_14b"
+    if (weights_14b / "config.json").exists():
+        return weights_14b, Path(ARTIFACTS_MOUNT) / "adapters_14b"
     weights_4b = Path(ARTIFACTS_MOUNT) / "base_weights_4b"
     if (weights_4b / "config.json").exists():
         return weights_4b, Path(ARTIFACTS_MOUNT) / "adapters_4b"
@@ -140,12 +143,12 @@ def _resolve_model_paths() -> tuple[Path, Path]:
 
 @app.cls(
     image=gpu_image,
-    gpu="T4",
+    gpu="L4",
     volumes={ARTIFACTS_MOUNT: artifacts_volume},
     secrets=env_secrets,
-    scaledown_window=45,
+    scaledown_window=300,
     max_containers=1,
-    timeout=180,
+    timeout=240,
 )
 class TaxInferenceWorker:
     @modal.enter()
@@ -167,6 +170,10 @@ class TaxInferenceWorker:
         self.generator.ensure_loaded()
 
     @modal.method()
+    def ping(self) -> bool:
+        return True
+
+    @modal.method()
     def generate(self, payload: dict) -> dict:
         from ai_model_core.config import GenerationRequest
 
@@ -177,10 +184,10 @@ class TaxInferenceWorker:
 
 @app.function(
     image=gpu_image,
-    gpu="T4",
+    gpu="L4",
     volumes={ARTIFACTS_MOUNT: artifacts_volume},
     secrets=env_secrets,
-    timeout=1800,
+    timeout=2400,
 )
 def train_adapter(batch_version: str = "v0.4", epochs: int = 2, volume_dataset: str = "") -> dict:
     if "/root" not in sys.path:

@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { askTaxConsultation, submitCurationFeedback } from "../api/client";
+import { askTaxConsultation, submitCurationFeedback, warmupConsultationEngine } from "../api/client";
 import { useAppAuth } from "../auth/AuthBridge";
 import { BrandMarkIcon, CopyIcon, SendIcon } from "../components/Icons";
 import type { ConsultationResponseDto, NormativeChunkDto } from "../types/api";
@@ -199,6 +199,16 @@ export function ConsultationsPage({ onOpenLibrary }: ConsultationsPageProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    void warmupConsultationEngine();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void warmupConsultationEngine();
+      }
+    }, 210000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     try {
@@ -404,7 +414,12 @@ export function ConsultationsPage({ onOpenLibrary }: ConsultationsPageProps) {
       appendToActiveThread(assistantMsg);
       setSelectedMessageId(assistantId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo completar la consulta en este momento.");
+      const rawMsg = err instanceof Error ? err.message : "";
+      if (rawMsg.toLowerCase().includes("failed to fetch") || rawMsg.toLowerCase().includes("load failed")) {
+        setError("El servidor del asistente estaba despertando tras inactividad. Vuelve a enviar tu consulta ahora.");
+      } else {
+        setError(rawMsg || "No se pudo completar la consulta en este momento.");
+      }
     } finally {
       setLoading(false);
     }
@@ -670,8 +685,6 @@ export function ConsultationsPage({ onOpenLibrary }: ConsultationsPageProps) {
           </header>
 
           <div className="chat-scroll-area" ref={scrollRef}>
-            {error && <div className="alert alert-error">{error}</div>}
-
             {messages.length === 0 ? (
               <div className="chat-empty animate-fade-up">
                 <div className="empty-emblem">
@@ -828,6 +841,11 @@ export function ConsultationsPage({ onOpenLibrary }: ConsultationsPageProps) {
           </div>
 
           <form className="chat-composer" onSubmit={handleSubmit}>
+            {error && (
+              <div className="alert alert-error" style={{ marginBottom: 10 }}>
+                {error}
+              </div>
+            )}
             <div className="composer-box">
               <textarea
                 rows={2}

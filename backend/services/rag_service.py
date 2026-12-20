@@ -27,8 +27,9 @@ SPANISH_STOPWORDS = {
 }
 
 MAX_TOP_K = 2
-MAX_CHARS_PER_CHUNK = 750
-MAX_NEW_TOKENS_CHAT = 220
+INTERNAL_MODEL_TOP_K = 6
+MAX_CHARS_PER_CHUNK = 1350
+MAX_NEW_TOKENS_CHAT = 380
 MAX_CACHE_ENTRIES = 128
 
 
@@ -236,6 +237,40 @@ def _try_live_fx_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
     )
     if any(marker in norm for marker in normative_markers):
         return None
+    other_currencies = (
+        ("euro", "Euro (EUR)"),
+        ("eur", "Euro (EUR)"),
+        ("libra", "Libra Esterlina (GBP)"),
+        ("gbp", "Libra Esterlina (GBP)"),
+        ("yen", "Yen Japonés (JPY)"),
+        ("jpy", "Yen Japonés (JPY)"),
+        ("franco", "Franco Suizo (CHF)"),
+        ("yuan", "Yuan Chino (CNY)"),
+        ("peso", "otra moneda extranjera"),
+        ("real", "Real Brasileño (BRL)"),
+    )
+    for token, curr_label in other_currencies:
+        if re.search(rf"\b{token}s?\b", norm):
+            sbs_url = "https://www.sbs.gob.pe/app/pp/SISTIP_PORTAL/Paginas/Publicacion/TipoCambioPromedio.aspx"
+            answer = (
+                f"SUNAT publica diariamente únicamente el Tipo de Cambio Oficial del Dólar estadounidense (USD) "
+                f"y no publica la cotización de {curr_label}.\n\n"
+                f"Para convertir operaciones en {curr_label} a soles con valor oficial, consulta la publicación diaria "
+                f"de la SBS en:\n{sbs_url}"
+            )
+            chunk = NormativeChunk(
+                chunk_id=str(uuid.uuid4()),
+                document_id="live-fx-sbs-other-currency",
+                chunk_index=0,
+                article_ref=f"Consulta oficial SBS ({curr_label})",
+                content=answer,
+                source_name="sbs",
+                source_url=sbs_url,
+                norm_number="Tipo de Cambio Oficial SBS — Otras Monedas",
+                hierarchy_level=SourceHierarchyLevel.NORMA_VIGENTE,
+                is_citable=True,
+            )
+            return answer, chunk
     explicit_date = _extract_date_from_question(question)
     live_quote_markers = (
         "hoy", "ayer", "actual", "vigente", "cuanto esta", "cuanto es", "cotizacion",
@@ -258,7 +293,7 @@ def _try_live_fx_answer(question: str) -> Optional[tuple[str, NormativeChunk]]:
                 if compra and venta:
                     url = "https://e-consulta.sunat.gob.pe/cl-at-ittipcam/tcS01Alias"
                     answer = (
-                        f"Según el Tipo de Cambio Oficial SUNAT/SBS para el {fecha_pub}:\n"
+                        f"Según el Tipo de Cambio Oficial SUNAT/SBS del Dólar (USD) para el {fecha_pub}:\n"
                         f"- Compra: S/ {compra}\n"
                         f"- Venta: S/ {venta}\n\n"
                         f"Consulta oficial: {url}"
@@ -401,7 +436,7 @@ class RagConsultationService:
                         "query_text": question,
                         "query_embedding": vec_literal,
                         "match_count": match_count,
-                        "min_similarity": 0.48,
+                        "min_similarity": 0.28,
                     },
                 )
                 if rows:
@@ -413,7 +448,7 @@ class RagConsultationService:
                 {
                     "query_embedding": vec_literal,
                     "match_count": match_count,
-                    "min_similarity": 0.54,
+                    "min_similarity": 0.35,
                 },
             )
         except Exception:
@@ -472,7 +507,7 @@ class RagConsultationService:
         return [chunk for _, chunk in scored[:2]]
 
     def _retrieve_ranked_chunks(self, question: str, top_k: int) -> list[NormativeChunk]:
-        bounded_k = min(max(top_k, 1), MAX_TOP_K)
+        bounded_k = min(max(top_k, 1), INTERNAL_MODEL_TOP_K)
         client = self._get_client()
 
         doc_rows = client.select(
@@ -487,7 +522,7 @@ class RagConsultationService:
         if targeted_chunks:
             return targeted_chunks[:bounded_k]
 
-        semantic_rows = self._semantic_search_rows(question, match_count=12)
+        semantic_rows = self._semantic_search_rows(question, match_count=25)
 
         if semantic_rows:
             scored_semantic: list[tuple[float, NormativeChunk]] = []
@@ -504,7 +539,29 @@ class RagConsultationService:
                 scored_semantic.append((sim + lexical_boost + hierarchy_boost, chunk))
             if scored_semantic:
                 scored_semantic.sort(key=lambda item: (item[0], -int(item[1].hierarchy_level)), reverse=True)
-                candidates = [chunk for _, chunk in scored_semantic[:10]]
+                best_raw_sim = max(float(row.get("similarity") or 0.0) for row in semantic_rows)
+                norm_q_live = _normalize_text(question)
+                wants_live_doc = any(
+                    k in norm_q_live
+                    for k in (
+                        "convocatoria",
+                        "publicacion de sunat",
+                        "buscar el documento",
+                        "busca el documento",
+                        "necesito este documento",
+                        "examen auxiliar",
+                        "guia de los archivos",
+                    )
+                )
+                if (wants_live_doc or best_raw_sim < 0.30) and os.getenv("ENABLE_LIVE_WEB_FALLBACK", "true").strip().lower() in ("1", "true", "yes", "on"):
+                    live_first = search_official_portals_live(
+                        question=question,
+                        required_terms=required_concepts or query_terms,
+                        max_results=MAX_TOP_K,
+                    )
+                    if live_first:
+                        return live_first[:bounded_k]
+                candidates = [chunk for _, chunk in scored_semantic[:25]]
                 reranked = get_shared_reranker().rerank(question, candidates, top_k=bounded_k)
                 if reranked:
                     return reranked
@@ -605,7 +662,7 @@ class RagConsultationService:
                 insufficient_evidence=False,
             )
 
-        retrieved = self._retrieve_ranked_chunks(request.question, request.top_k)
+        retrieved = self._retrieve_ranked_chunks(request.question, INTERNAL_MODEL_TOP_K)
 
         if not retrieved:
             answer_text = (
@@ -658,8 +715,21 @@ class RagConsultationService:
             _RESPONSE_CACHE[cache_key] = gen_result
 
         cleaned_answer = _clean_model_answer(gen_result.text) or gen_result.text
-        is_insufficient = gen_result.insufficient_evidence or (
-            "insuficiencia de evidencia normativa" in _normalize_text(cleaned_answer)
+        norm_ans = _normalize_text(cleaned_answer)
+        is_insufficient = gen_result.insufficient_evidence or any(
+            phrase in norm_ans
+            for phrase in (
+                "insuficiencia de evidencia normativa",
+                "la informacion proporcionada no menciona",
+                "los extractos oficiales disponibles en el contexto no responden",
+                "no contiene informacion suficiente",
+                "no se detalla la alicuota",
+                "no se encontro informacion",
+                "en las fuentes proporcionadas",
+                "no hay informacion sobre",
+                "no se menciona en las fuentes",
+                "no se encuentra informacion",
+            )
         )
 
         if is_insufficient and os.getenv("ENABLE_LIVE_WEB_FALLBACK", "true").strip().lower() in ("1", "true", "yes", "on"):
@@ -711,7 +781,7 @@ class RagConsultationService:
             consultation_id=saved_id,
             answer=cleaned_answer,
             adapter_version=gen_result.adapter_version,
-            retrieved_chunks=retrieved,
+            retrieved_chunks=retrieved[:MAX_TOP_K],
             conflicts=[],
             insufficient_evidence=is_insufficient,
         )
