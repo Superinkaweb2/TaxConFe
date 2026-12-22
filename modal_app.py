@@ -160,7 +160,7 @@ class TaxInferenceWorker:
         from ai_model_core.inference.generator import QuantizedGenerator
 
         weights_dir, adapters_root = _resolve_model_paths()
-        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.4")
+        adapter_version = os.getenv("ACTIVE_ADAPTER_VERSION", "v0.5")
         self.generator = QuantizedGenerator(
             adapter_version=adapter_version,
             weights_dir=weights_dir,
@@ -189,7 +189,7 @@ class TaxInferenceWorker:
     secrets=env_secrets,
     timeout=2400,
 )
-def train_adapter(batch_version: str = "v0.4", epochs: int = 2, volume_dataset: str = "") -> dict:
+def train_adapter(batch_version: str = "v0.5", epochs: int = 2, volume_dataset: str = "") -> dict:
     if "/root" not in sys.path:
         sys.path.insert(0, "/root")
     os.chdir("/root")

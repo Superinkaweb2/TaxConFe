@@ -32,7 +32,7 @@ export function CurationPage() {
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>("all");
   const [page, setPage] = useState(1);
   const [reviewerId, setReviewerId] = useState(user?.email || user?.name || "especialista");
-  const [batchVersion, setBatchVersion] = useState("v0.4");
+  const [batchVersion, setBatchVersion] = useState("v0.5");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
